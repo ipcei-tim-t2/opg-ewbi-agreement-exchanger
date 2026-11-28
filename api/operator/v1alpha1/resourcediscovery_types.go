@@ -21,42 +21,104 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
-// EDIT THIS FILE!  THIS IS SCAFFOLDING FOR YOU TO OWN!
-// NOTE: json tags are required.  Any new fields you add must have json tags for the fields to be serialized.
+type ResourceDiscoveryRelation string
+type ResourceDiscoveryTechnology string
+type ResourceDiscoveryState string
+
+const (
+	// finalizers
+	ResourceDiscoveryFinalizer = "katalis.com/resourcediscovery.opg.ewbi.finalizer"
+
+	// annotations
+	ResourceDiscoveryWatcherAnnotation = "opg.ewbi.katalis.com/resource-discovery-watchers-stopped"
+
+	// labels
+	ResourceDiscoveryIdLabel = "opg.ewbi.katalis.com/id"
+
+	// relations and technologies
+	ResourceDiscoveryRelationHost   ResourceDiscoveryRelation   = "HOST"
+	ResourceDiscoveryRelationGuest  ResourceDiscoveryRelation   = "GUEST"
+	ResourceDiscoveryTechnologyK8s  ResourceDiscoveryTechnology = "K8S"
+	ResourceDiscoveryTechnologyRest ResourceDiscoveryTechnology = "REST"
+
+	// states
+	ResourceDiscoveryStateFailed           ResourceDiscoveryState = "FAILED"
+	ResourceDiscoveryStateTemporaryFailure ResourceDiscoveryState = "TEMPORARY_FAILURE"
+	ResourceDiscoveryStateAvailable        ResourceDiscoveryState = "AVAILABLE"
+	ResourceDiscoveryStateLocked           ResourceDiscoveryState = "LOCKED"
+	ResourceDiscoveryStateNotAvailable     ResourceDiscoveryState = "NOT_AVAILABLE"
+)
 
 // ResourceDiscoverySpec defines the desired state of ResourceDiscovery
 type ResourceDiscoverySpec struct {
-	// INSERT ADDITIONAL SPEC FIELDS - desired state of cluster
-	// Important: Run "make" to regenerate code after modifying this file
-	// The following markers will use OpenAPI v3 schema to validate the value
-	// More info: https://book.kubebuilder.io/reference/markers/crd-validation.html
+	// +kubebuilder:validation:Required
+	FederationData *FederationData `json:"federationData"`
+}
 
-	// foo is an example field of ResourceDiscovery. Edit resourcediscovery_types.go to remove/update
-	// +optional
-	Foo *string `json:"foo,omitempty"`
+// +kubebuilder:validation:XValidation:rule="self.technologyType == 'REST' ? has(self.restOptions) && !has(self.k8sOptions) : true",message="If technologyType is 'REST', restOptions must be specified and k8sOptions must be omitted"
+// +kubebuilder:validation:XValidation:rule="self.technologyType == 'K8S' ? has(self.k8sOptions) && !has(self.restOptions) : true",message="If technologyType is 'K8S', k8sOptions must be specified and restOptions must be omitted"
+// +kubebuilder:validation:XValidation:rule="!has(self.technologyType) || size(self.technologyType) == 0 ? !has(self.restOptions) && !has(self.k8sOptions) : true",message="technologyType is required to set restOptions or k8sOptions"
+// +kubebuilder:validation:XValidation:rule="(has(self.relationType) && self.relationType == 'GUEST' && has(self.restOptions)) ? has(self.restOptions.tokenUrl) : true",message="tokenUrl is required for GUEST using REST"
+// +kubebuilder:validation:XValidation:rule="self.technologyType == 'K8S' ? has(self.k8sOptions) && size(self.k8sOptions.namespace) > 0 : true",message="k8sOptions.namespace is required when technologyType is K8S"
+// +kubebuilder:validation:XValidation:rule="self.relationType == 'GUEST' && self.technologyType == 'K8S' ? has(self.k8sOptions.secretName) && size(self.k8sOptions.secretName) > 0 && has(self.k8sOptions.contextName) && size(self.k8sOptions.contextName) > 0 : true",message="k8sOptions.secretName and k8sOptions.contextName are required for GUEST using K8S"
+type FederationData struct {
+	// Relation type of the operator in the federation.
+	// +kubebuilder:validation:Enum=HOST;GUEST
+	RelationType ResourceDiscoveryRelation `json:"relationType"`
+
+	// Technology used to communicate with the federation partner.
+	// +kubebuilder:validation:Enum=K8S;REST
+	TechnologyType ResourceDiscoveryTechnology `json:"technologyType"`
+
+	// Globally unique identifier allocated to an operator platform.
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9][A-Za-z0-9-]*$`
+	OrigOPFederationId string `json:"origOPFederationId,omitempty"`
+
+	// ISO 3166-1 Alpha-2 code for the country of the partner operator.
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Pattern=`^[A-Z]{2}$`
+	OrigOPCountryCode string `json:"origOPCountryCode,omitempty"`
+
+	// +kubebuilder:validation:Optional
+	RestOptions *RestOptions `json:"restOptions,omitempty"`
+
+	// +kubebuilder:validation:Optional
+	K8sOptions *K8sOptions `json:"k8sOptions,omitempty"`
+}
+
+// RestOptions contains the REST connection details used to reach the federation partner.
+type RestOptions struct {
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Pattern=`^https?://[^\s/$.?#].[^\s]*$`
+	TokenUrl string `json:"tokenUrl,omitempty"`
+
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Pattern=`^https?://[^\s/$.?#].[^\s]*$`
+	PartnerStatusLink string `json:"partnerStatusLink"`
+}
+
+// K8sOptions contains the Kubernetes connection details used to reach the host cluster.
+type K8sOptions struct {
+	// +kubebuilder:validation:Required
+	Namespace string `json:"namespace,omitempty"`
+
+	// +kubebuilder:validation:Optional
+	SecretName string `json:"secretName,omitempty"`
+
+	// +kubebuilder:validation:Optional
+	ContextName string `json:"contextName,omitempty"`
 }
 
 // ResourceDiscoveryStatus defines the observed state of ResourceDiscovery.
 type ResourceDiscoveryStatus struct {
-	// INSERT ADDITIONAL STATUS FIELD - define observed state of cluster
-	// Important: Run "make" to regenerate code after modifying this file
+	// LatestVersionId is the host-provided identifier of the latest available version.
+	// +kubebuilder:validation:MinLength=1
+	LatestVersionId string `json:"latestVersionId,omitempty"`
 
-	// For Kubernetes API conventions, see:
-	// https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#typical-status-properties
-
-	// conditions represent the current state of the ResourceDiscovery resource.
-	// Each condition has a unique type and reflects the status of a specific aspect of the resource.
-	//
-	// Standard condition types include:
-	// - "Available": the resource is fully functional
-	// - "Progressing": the resource is being created or updated
-	// - "Degraded": the resource failed to reach or maintain its desired state
-	//
-	// The status of each condition is one of True, False, or Unknown.
-	// +listType=map
-	// +listMapKey=type
-	// +optional
-	Conditions []metav1.Condition `json:"conditions,omitempty"`
+	// +kubebuilder:validation:Enum=FAILED;TEMPORARY_FAILURE;AVAILABLE;LOCKED;NOT_AVAILABLE
+	// State of the resource discovery.
+	State ResourceDiscoveryState `json:"state,omitempty"`
 }
 
 // +kubebuilder:object:root=true

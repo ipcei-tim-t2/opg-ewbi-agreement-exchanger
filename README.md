@@ -49,6 +49,18 @@ kubectl apply -k config/samples/
 
 >**NOTE**: Ensure that the samples has default values to test it out.
 
+For Kubernetes transport, `k8sOptions` follows the Federation schema: `namespace`
+is the namespace on the remote cluster, while guest resources also specify the
+local kubeconfig Secret (`secretName`) and its context (`contextName`). The host
+sets `status.latestVersionId` on its `ResourceDiscovery`; the guest must copy
+that same identifier to `spec.latestVersionId` on its `FederationAgreement`.
+Because `status` is a subresource, set it separately, for example:
+
+```sh
+kubectl -n <namespace> patch resourcediscovery <name> --subresource=status \
+  --type=merge -p '{"status":{"latestVersionId":"<version-id>","state":"AVAILABLE"}}'
+```
+
 ### To Uninstall
 **Delete the instances (CRs) from the cluster:**
 

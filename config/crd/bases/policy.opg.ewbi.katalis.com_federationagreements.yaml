@@ -40,83 +40,90 @@ spec:
           spec:
             description: spec defines the desired state of FederationAgreement
             properties:
-              foo:
-                description: foo is an example field of FederationAgreement. Edit
-                  federationagreement_types.go to remove/update
+              k8sOptions:
+                description: K8sOptions contains the Kubernetes connection details
+                  used to reach the host cluster.
+                properties:
+                  contextName:
+                    type: string
+                  namespace:
+                    type: string
+                  secretName:
+                    type: string
+                required:
+                - namespace
+                type: object
+              latestVersionId:
+                description: LatestVersionId identifies the latest available ResourceDiscovery
+                  version.
+                minLength: 1
                 type: string
+              relationType:
+                description: Relation type of the operator in the federation.
+                enum:
+                - HOST
+                - GUEST
+                type: string
+              restOptions:
+                description: RestOptions contains the REST connection details used
+                  to reach the federation partner.
+                properties:
+                  partnerStatusLink:
+                    pattern: ^https?://[^\s/$.?#].[^\s]*$
+                    type: string
+                  tokenUrl:
+                    pattern: ^https?://[^\s/$.?#].[^\s]*$
+                    type: string
+                required:
+                - partnerStatusLink
+                type: object
+              technologyType:
+                description: Technology used to communicate with the federation partner.
+                enum:
+                - K8S
+                - REST
+                type: string
+            required:
+            - latestVersionId
+            - relationType
+            - technologyType
             type: object
+            x-kubernetes-validations:
+            - message: If technologyType is 'REST', restOptions must be specified
+                and k8sOptions must be omitted
+              rule: 'self.technologyType == ''REST'' ? has(self.restOptions) && !has(self.k8sOptions)
+                : true'
+            - message: If technologyType is 'K8S', k8sOptions must be specified and
+                restOptions must be omitted
+              rule: 'self.technologyType == ''K8S'' ? has(self.k8sOptions) && !has(self.restOptions)
+                : true'
+            - message: technologyType is required to set restOptions or k8sOptions
+              rule: '!has(self.technologyType) || size(self.technologyType) == 0 ?
+                !has(self.restOptions) && !has(self.k8sOptions) : true'
+            - message: tokenUrl is required for GUEST using REST
+              rule: '(has(self.relationType) && self.relationType == ''GUEST'' &&
+                has(self.restOptions)) ? has(self.restOptions.tokenUrl) : true'
+            - message: k8sOptions.namespace is required when technologyType is K8S
+              rule: 'self.technologyType == ''K8S'' ? has(self.k8sOptions) && size(self.k8sOptions.namespace)
+                > 0 : true'
+            - message: k8sOptions.secretName and k8sOptions.contextName are required
+                for GUEST using K8S
+              rule: 'self.relationType == ''GUEST'' && self.technologyType == ''K8S''
+                ? has(self.k8sOptions.secretName) && size(self.k8sOptions.secretName)
+                > 0 && has(self.k8sOptions.contextName) && size(self.k8sOptions.contextName)
+                > 0 : true'
           status:
             description: status defines the observed state of FederationAgreement
             properties:
-              conditions:
-                description: |-
-                  conditions represent the current state of the FederationAgreement resource.
-                  Each condition has a unique type and reflects the status of a specific aspect of the resource.
-
-                  Standard condition types include:
-                  - "Available": the resource is fully functional
-                  - "Progressing": the resource is being created or updated
-                  - "Degraded": the resource failed to reach or maintain its desired state
-
-                  The status of each condition is one of True, False, or Unknown.
-                items:
-                  description: Condition contains details for one aspect of the current
-                    state of this API Resource.
-                  properties:
-                    lastTransitionTime:
-                      description: |-
-                        lastTransitionTime is the last time the condition transitioned from one status to another.
-                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
-                      format: date-time
-                      type: string
-                    message:
-                      description: |-
-                        message is a human readable message indicating details about the transition.
-                        This may be an empty string.
-                      maxLength: 32768
-                      type: string
-                    observedGeneration:
-                      description: |-
-                        observedGeneration represents the .metadata.generation that the condition was set based upon.
-                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
-                        with respect to the current state of the instance.
-                      format: int64
-                      minimum: 0
-                      type: integer
-                    reason:
-                      description: |-
-                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
-                        Producers of specific condition types may define expected values and meanings for this field,
-                        and whether the values are considered a guaranteed API.
-                        The value should be a CamelCase string.
-                        This field may not be empty.
-                      maxLength: 1024
-                      minLength: 1
-                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
-                      type: string
-                    status:
-                      description: status of the condition, one of True, False, Unknown.
-                      enum:
-                      - "True"
-                      - "False"
-                      - Unknown
-                      type: string
-                    type:
-                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
-                      maxLength: 316
-                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
-                      type: string
-                  required:
-                  - lastTransitionTime
-                  - message
-                  - reason
-                  - status
-                  - type
-                  type: object
-                type: array
-                x-kubernetes-list-map-keys:
-                - type
-                x-kubernetes-list-type: map
+              state:
+                description: State of the federation agreement.
+                enum:
+                - FAILED
+                - TEMPORARY_FAILURE
+                - AVAILABLE
+                - LOCKED
+                - NOT_AVAILABLE
+                type: string
             type: object
         required:
         - spec
