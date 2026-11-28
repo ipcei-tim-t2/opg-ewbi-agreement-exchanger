@@ -19,6 +19,7 @@ package controller
 import (
 	"context"
 
+	"github.com/google/uuid"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"k8s.io/apimachinery/pkg/api/errors"
@@ -49,12 +50,39 @@ var _ = Describe("FederationAgreement Controller", func() {
 			By("creating the custom resource for the Kind FederationAgreement")
 			err := k8sClient.Get(ctx, typeNamespacedName, federationagreement)
 			if err != nil && errors.IsNotFound(err) {
+				discovery := &policyv1alpha1.ResourceDiscovery{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "test-discovery",
+						Namespace: resourceNamespace,
+					},
+					Spec: policyv1alpha1.ResourceDiscoverySpec{
+						FederationData: &policyv1alpha1.FederationData{
+							RelationType:       policyv1alpha1.ResourceDiscoveryRelationHost,
+							TechnologyType:     policyv1alpha1.ResourceDiscoveryTechnologyK8s,
+							OrigOPFederationId: "test-federation",
+							OrigOPCountryCode:  "IT",
+							K8sOptions:         &policyv1alpha1.K8sOptions{Namespace: resourceNamespace},
+						},
+					},
+				}
+				Expect(k8sClient.Create(ctx, discovery)).To(Succeed())
+				discovery.Status = policyv1alpha1.ResourceDiscoveryStatus{
+					LatestVersionId: "version-a",
+					State:           policyv1alpha1.ResourceDiscoveryStateAvailable,
+				}
+				Expect(k8sClient.Status().Update(ctx, discovery)).To(Succeed())
+
 				resource := &policyv1alpha1.FederationAgreement{
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      resourceName,
 						Namespace: resourceNamespace,
 					},
-					// TODO(user): Specify other spec details if needed.
+					Spec: policyv1alpha1.FederationAgreementSpec{
+						RelationType:    policyv1alpha1.FederationAgreementRelationHost,
+						TechnologyType:  policyv1alpha1.FederationAgreementTechnologyK8s,
+						LatestVersionId: "version-a",
+						K8sOptions:      &policyv1alpha1.K8sOptions{Namespace: resourceNamespace},
+					},
 				}
 				Expect(k8sClient.Create(ctx, resource)).To(Succeed())
 			}
@@ -80,8 +108,26 @@ var _ = Describe("FederationAgreement Controller", func() {
 				NamespacedName: typeNamespacedName,
 			})
 			Expect(err).NotTo(HaveOccurred())
-			// TODO(user): Add more specific assertions depending on your controller's reconciliation logic.
-			// Example: If you expect a certain status condition after reconciliation, verify it here.
+
+			_, err = controllerReconciler.Reconcile(ctx, reconcile.Request{
+				NamespacedName: typeNamespacedName,
+			})
+			Expect(err).NotTo(HaveOccurred())
+
+			By("adding a finalizer and setting the initial status")
+			Expect(k8sClient.Get(ctx, typeNamespacedName, federationagreement)).To(Succeed())
+			Expect(federationagreement.Finalizers).To(ContainElement(policyv1alpha1.FederationAgreementFinalizer))
+			Expect(federationagreement.Status.State).To(Equal(policyv1alpha1.FederationAgreementStateAvailable))
+			Expect(federationagreement.Labels[policyv1alpha1.FederationAgreementIdLabel]).To(Equal(
+				"agreement-" + uuid.NewSHA1(uuid.Nil, []byte("test-federationIT")).String(),
+			))
+		})
+		AfterEach(func() {
+			discovery := &policyv1alpha1.ResourceDiscovery{}
+			err := k8sClient.Get(ctx, types.NamespacedName{Name: "test-discovery", Namespace: resourceNamespace}, discovery)
+			if err == nil {
+				Expect(k8sClient.Delete(ctx, discovery)).To(Succeed())
+			}
 		})
 	})
 })

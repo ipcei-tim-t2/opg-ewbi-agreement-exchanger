@@ -25,6 +25,7 @@ import (
 	// to ensure that exec-entrypoint and run can make use of them.
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 
+	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -37,6 +38,8 @@ import (
 
 	policyv1alpha1 "github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/api/operator/v1alpha1"
 	"github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/internal/controller"
+	"github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/internal/k8s"
+	"github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/internal/rest"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -47,6 +50,7 @@ var (
 
 func init() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
+	utilruntime.Must(admissionregistrationv1.AddToScheme(scheme))
 
 	utilruntime.Must(policyv1alpha1.AddToScheme(scheme))
 	// +kubebuilder:scaffold:scheme
@@ -185,6 +189,14 @@ func main() {
 	if err := (&controller.ResourceDiscoveryReconciler{
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
+		K8sClient: &k8s.ResourceDiscoveryReconciler{
+			Client: mgr.GetClient(),
+			Scheme: mgr.GetScheme(),
+		},
+		RestClient: &rest.ResourceDiscoveryReconciler{
+			Client: mgr.GetClient(),
+			Scheme: mgr.GetScheme(),
+		},
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "resourcediscovery")
 		os.Exit(1)
@@ -192,6 +204,14 @@ func main() {
 	if err := (&controller.FederationAgreementReconciler{
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
+		K8sClient: &k8s.FederationAgreementReconciler{
+			Client: mgr.GetClient(),
+			Scheme: mgr.GetScheme(),
+		},
+		RestClient: &rest.FederationAgreementReconciler{
+			Client: mgr.GetClient(),
+			Scheme: mgr.GetScheme(),
+		},
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "federationagreement")
 		os.Exit(1)

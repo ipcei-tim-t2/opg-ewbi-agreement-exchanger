@@ -18,11 +18,15 @@ package controller
 
 import (
 	"context"
+	"testing"
 
+	"github.com/google/uuid"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -54,7 +58,15 @@ var _ = Describe("ResourceDiscovery Controller", func() {
 						Name:      resourceName,
 						Namespace: resourceNamespace,
 					},
-					// TODO(user): Specify other spec details if needed.
+					Spec: policyv1alpha1.ResourceDiscoverySpec{
+						FederationData: &policyv1alpha1.FederationData{
+							RelationType:       policyv1alpha1.ResourceDiscoveryRelationHost,
+							TechnologyType:     policyv1alpha1.ResourceDiscoveryTechnologyK8s,
+							OrigOPFederationId: "test-federation",
+							OrigOPCountryCode:  "IT",
+							K8sOptions:         &policyv1alpha1.K8sOptions{Namespace: resourceNamespace},
+						},
+					},
 				}
 				Expect(k8sClient.Create(ctx, resource)).To(Succeed())
 			}
@@ -80,8 +92,92 @@ var _ = Describe("ResourceDiscovery Controller", func() {
 				NamespacedName: typeNamespacedName,
 			})
 			Expect(err).NotTo(HaveOccurred())
-			// TODO(user): Add more specific assertions depending on your controller's reconciliation logic.
-			// Example: If you expect a certain status condition after reconciliation, verify it here.
+
+			_, err = controllerReconciler.Reconcile(ctx, reconcile.Request{
+				NamespacedName: typeNamespacedName,
+			})
+			Expect(err).NotTo(HaveOccurred())
+
+			By("adding a finalizer and setting the initial status")
+			Expect(k8sClient.Get(ctx, typeNamespacedName, resourcediscovery)).To(Succeed())
+			Expect(resourcediscovery.Finalizers).To(ContainElement(policyv1alpha1.ResourceDiscoveryFinalizer))
+			Expect(resourcediscovery.Status.State).To(Equal(policyv1alpha1.ResourceDiscoveryStateAvailable))
+			Expect(resourcediscovery.Labels[policyv1alpha1.ResourceDiscoveryIdLabel]).To(Equal(
+				"discovery-" +
+					uuid.NewSHA1(uuid.Nil, []byte("test-federationIT")).String(),
+			))
 		})
 	})
 })
+
+type resourceDiscoveryClientStub struct {
+	createdLabel string
+}
+
+func (s *resourceDiscoveryClientStub) CreateResourceDiscovery(_ context.Context, discovery *policyv1alpha1.ResourceDiscovery) error {
+	s.createdLabel = discovery.Labels[policyv1alpha1.ResourceDiscoveryIdLabel]
+	return nil
+}
+
+func (*resourceDiscoveryClientStub) DeleteResourceDiscovery(context.Context, *policyv1alpha1.ResourceDiscovery) error {
+	return nil
+}
+
+func (*resourceDiscoveryClientStub) UpdateResourceDiscoveryStatus(context.Context, *policyv1alpha1.ResourceDiscovery) error {
+	return nil
+}
+
+func TestGuestResourceDiscoveryGetsResourceIDLabel(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := policyv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+
+	expectedLabel := "discovery-" +
+		uuid.NewSHA1(uuid.Nil, []byte("test-federationIT")).String()
+	discovery := &policyv1alpha1.ResourceDiscovery{
+		ObjectMeta: metav1.ObjectMeta{Name: "guest-discovery", Namespace: "default"},
+		Spec: policyv1alpha1.ResourceDiscoverySpec{
+			FederationData: &policyv1alpha1.FederationData{
+				RelationType:       policyv1alpha1.ResourceDiscoveryRelationGuest,
+				TechnologyType:     policyv1alpha1.ResourceDiscoveryTechnologyRest,
+				OrigOPFederationId: "test-federation",
+				OrigOPCountryCode:  "IT",
+				RestOptions: &policyv1alpha1.RestOptions{
+					TokenUrl:          "https://example.test/token",
+					PartnerStatusLink: "https://example.test/status",
+				},
+			},
+		},
+	}
+	stub := &resourceDiscoveryClientStub{}
+	reconciler := &ResourceDiscoveryReconciler{
+		Client: fake.NewClientBuilder().
+			WithScheme(scheme).
+			WithStatusSubresource(&policyv1alpha1.ResourceDiscovery{}).
+			WithObjects(discovery).
+			Build(),
+		Scheme:     scheme,
+		RestClient: stub,
+	}
+
+	request := reconcile.Request{NamespacedName: types.NamespacedName{
+		Name: discovery.Name, Namespace: discovery.Namespace,
+	}}
+	for range 2 {
+		if _, err := reconciler.Reconcile(context.Background(), request); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got := &policyv1alpha1.ResourceDiscovery{}
+	if err := reconciler.Get(context.Background(), request.NamespacedName, got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Labels[policyv1alpha1.ResourceDiscoveryIdLabel] != expectedLabel {
+		t.Fatalf("local label %q, want %q", got.Labels[policyv1alpha1.ResourceDiscoveryIdLabel], expectedLabel)
+	}
+	if stub.createdLabel != expectedLabel {
+		t.Fatalf("created guest label %q, want %q", stub.createdLabel, expectedLabel)
+	}
+}

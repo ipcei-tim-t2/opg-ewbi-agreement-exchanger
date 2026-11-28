@@ -6,4 +6,10 @@ metadata:
     app.kubernetes.io/managed-by: kustomize
   name: federationagreement-sample
 spec:
-  # TODO(user): Add fields here
+  relationType: GUEST
+  technologyType: K8S
+  latestVersionId: v1
+  k8sOptions:
+    namespace: default
+    secretName: host-kubeconfig
+    contextName: host
