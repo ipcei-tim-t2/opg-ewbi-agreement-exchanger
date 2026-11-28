@@ -18,6 +18,8 @@ resources:
 - metrics_auth_role.yaml
 - metrics_auth_role_binding.yaml
 - metrics_reader_role.yaml
+- validation_policy_role.yaml
+- validation_policy_role_binding.yaml
 # For each CRD, "Admin", "Editor" and "Viewer" roles are scaffolded by
 # default, aiding admins in cluster management. Those roles are
 # not used by the opg-ewbi-agreement-exchanger itself. You can comment the following lines
@@ -28,4 +30,5 @@ resources:
 - resourcediscovery_admin_role.yaml
 - resourcediscovery_editor_role.yaml
 - resourcediscovery_viewer_role.yaml
+- host_delete_protection_policy.yaml
 

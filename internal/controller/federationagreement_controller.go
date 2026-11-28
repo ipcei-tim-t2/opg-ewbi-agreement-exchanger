@@ -60,10 +60,13 @@ func (r *FederationAgreementReconciler) getExternalClient(isRest bool) ExternalF
 	return r.K8sClient
 }
 
-// +kubebuilder:rbac:groups=policy.opg.ewbi.katalis.com,resources=federationagreements,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=policy.opg.ewbi.katalis.com,resources=federationagreements,verbs=*
 // +kubebuilder:rbac:groups=policy.opg.ewbi.katalis.com,resources=federationagreements/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=policy.opg.ewbi.katalis.com,resources=federationagreements/finalizers,verbs=update
-// +kubebuilder:rbac:groups="",resources=secrets,verbs=get
+// +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
+// +kubebuilder:rbac:groups="",resources=namespaces,verbs=create
+// +kubebuilder:rbac:groups=admissionregistration.k8s.io,resources=validatingadmissionpolicies,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=admissionregistration.k8s.io,resources=validatingadmissionpolicybindings,verbs=get;list;watch;create;update;patch;delete
 
 // Reconcile validates the resource, applies remote transport operations, and updates status and metadata.
 func (r *FederationAgreementReconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.Result, err error) {

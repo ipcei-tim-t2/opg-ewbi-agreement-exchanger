@@ -59,10 +59,11 @@ func (r *ResourceDiscoveryReconciler) getExternalClient(isRest bool) ExternalRes
 	return r.K8sClient
 }
 
-// +kubebuilder:rbac:groups=policy.opg.ewbi.katalis.com,resources=resourcediscoveries,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=policy.opg.ewbi.katalis.com,resources=resourcediscoveries,verbs=*
 // +kubebuilder:rbac:groups=policy.opg.ewbi.katalis.com,resources=resourcediscoveries/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=policy.opg.ewbi.katalis.com,resources=resourcediscoveries/finalizers,verbs=update
-// +kubebuilder:rbac:groups="",resources=secrets,verbs=get
+// +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
+// +kubebuilder:rbac:groups="",resources=namespaces,verbs=create
 
 func (r *ResourceDiscoveryReconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.Result, err error) {
 	log := ctrl.Log

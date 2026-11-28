@@ -7,14 +7,22 @@ rules:
 - apiGroups:
   - ""
   resources:
+  - namespaces
+  verbs:
+  - create
+- apiGroups:
+  - ""
+  resources:
   - secrets
   verbs:
   - get
+  - list
+  - watch
 - apiGroups:
-  - policy.opg.ewbi.katalis.com
+  - admissionregistration.k8s.io
   resources:
-  - federationagreements
-  - resourcediscoveries
+  - validatingadmissionpolicies
+  - validatingadmissionpolicybindings
   verbs:
   - create
   - delete
@@ -23,6 +31,13 @@ rules:
   - patch
   - update
   - watch
+- apiGroups:
+  - policy.opg.ewbi.katalis.com
+  resources:
+  - federationagreements
+  - resourcediscoveries
+  verbs:
+  - '*'
 - apiGroups:
   - policy.opg.ewbi.katalis.com
   resources:
