@@ -4,12 +4,18 @@ metadata:
   labels:
     app.kubernetes.io/name: opg-ewbi-agreement-exchanger
     app.kubernetes.io/managed-by: kustomize
+  namespace: default
   name: resourcediscovery-sample
 spec:
   federationData:
-    relationType: HOST
+    relationType: GUEST
     technologyType: K8S
+    origOPFederationId: example-federation
+    origOPCountryCode: IT
     k8sOptions:
       namespace: default
+      secretName: host-kubeconfig
+      contextName: host
 status:
   latestVersionId: v1
+  state: AVAILABLE

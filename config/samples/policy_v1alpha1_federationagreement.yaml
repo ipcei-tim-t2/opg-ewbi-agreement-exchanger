@@ -4,6 +4,7 @@ metadata:
   labels:
     app.kubernetes.io/name: opg-ewbi-agreement-exchanger
     app.kubernetes.io/managed-by: kustomize
+  namespace: default
   name: federationagreement-sample
 spec:
   relationType: GUEST
