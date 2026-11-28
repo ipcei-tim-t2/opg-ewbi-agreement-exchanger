@@ -1,0 +1,44 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: opg-ewbi-agreement-exchanger-host-delete-protection-policy
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - policy.opg.ewbi.katalis.com
+      apiVersions:
+      - v1alpha1
+      operations:
+      - DELETE
+      resources:
+      - federationagreements
+      - resourcediscoveries
+  matchConditions:
+  - name: exclude-controller-manager
+    expression: >-
+      request.userInfo.username !=
+      "system:serviceaccount:opg-ewbi-agreement-exchanger-system:opg-ewbi-agreement-exchanger-controller-manager"
+  validations:
+  - expression: >-
+      !(
+        request.resource.resource == "resourcediscoveries"
+          ? (has(oldObject.spec.federationData) &&
+             has(oldObject.spec.federationData.relationType) &&
+             oldObject.spec.federationData.relationType == "HOST")
+          : (has(oldObject.spec) &&
+             has(oldObject.spec.relationType) &&
+             oldObject.spec.relationType == "HOST")
+      )
+    messageExpression: >-
+      "deletion of HOST-relation FederationAgreement and ResourceDiscovery resources is prohibited"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: opg-ewbi-agreement-exchanger-host-delete-protection-policy-binding
+spec:
+  policyName: opg-ewbi-agreement-exchanger-host-delete-protection-policy
+  validationActions:
+  - Deny
