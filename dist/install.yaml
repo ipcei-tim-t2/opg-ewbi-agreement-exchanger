@@ -24,7 +24,14 @@ spec:
     singular: federationagreement
   scope: Namespaced
   versions:
-  - name: v1alpha1
+  - additionalPrinterColumns:
+    - jsonPath: .spec.latestVersionId
+      name: VERSION POLICY ID
+      type: string
+    - jsonPath: .status.state
+      name: STATUS
+      type: string
+    name: v1alpha1
     schema:
       openAPIV3Schema:
         description: FederationAgreement is the Schema for the federationagreements
@@ -160,7 +167,14 @@ spec:
     singular: resourcediscovery
   scope: Namespaced
   versions:
-  - name: v1alpha1
+  - additionalPrinterColumns:
+    - jsonPath: .status.latestVersionId
+      name: VERSION POLICY ID
+      type: string
+    - jsonPath: .status.state
+      name: STATUS
+      type: string
+    name: v1alpha1
     schema:
       openAPIV3Schema:
         description: ResourceDiscovery is the Schema for the resourcediscoveries API
@@ -703,7 +717,7 @@ spec:
         - --health-probe-bind-address=:8081
         command:
         - /manager
-        image: agreement-exchanger-operator:1.0.0-local
+        image: controller:latest
         livenessProbe:
           httpGet:
             path: /healthz
@@ -751,8 +765,8 @@ metadata:
 spec:
   failurePolicy: Fail
   matchConditions:
-  - expression: request.userInfo.username != "system:serviceaccount:opg-ewbi-agreement-exchanger-system:opg-ewbi-agreement-exchanger-controller-manager"
-    name: exclude-controller-manager
+  - expression: request.userInfo.username != "system:serviceaccount:host:guest-sa-agreement-katalis"
+    name: exclude-guest-service-account
   matchConstraints:
     resourceRules:
     - apiGroups:

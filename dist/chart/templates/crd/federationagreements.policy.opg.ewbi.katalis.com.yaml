@@ -19,7 +19,14 @@ spec:
     singular: federationagreement
   scope: Namespaced
   versions:
-  - name: v1alpha1
+  - additionalPrinterColumns:
+    - jsonPath: .spec.latestVersionId
+      name: VERSION POLICY ID
+      type: string
+    - jsonPath: .status.state
+      name: STATUS
+      type: string
+    name: v1alpha1
     schema:
       openAPIV3Schema:
         description: FederationAgreement is the Schema for the federationagreements

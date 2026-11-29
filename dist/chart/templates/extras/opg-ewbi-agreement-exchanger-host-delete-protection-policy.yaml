@@ -6,8 +6,8 @@ metadata:
 spec:
   failurePolicy: Fail
   matchConditions:
-  - expression: request.userInfo.username != "system:serviceaccount:opg-ewbi-agreement-exchanger-system:opg-ewbi-agreement-exchanger-controller-manager"
-    name: exclude-controller-manager
+  - expression: request.userInfo.username != "system:serviceaccount:host:guest-sa-agreement-katalis"
+    name: exclude-guest-service-account
   matchConstraints:
     resourceRules:
     - apiGroups:
