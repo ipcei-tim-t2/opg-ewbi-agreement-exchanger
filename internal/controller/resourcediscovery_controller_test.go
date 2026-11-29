@@ -112,6 +112,7 @@ var _ = Describe("ResourceDiscovery Controller", func() {
 
 type resourceDiscoveryClientStub struct {
 	createdLabel string
+	deleteCalled bool
 }
 
 func (s *resourceDiscoveryClientStub) CreateResourceDiscovery(_ context.Context, discovery *policyv1alpha1.ResourceDiscovery) error {
@@ -119,12 +120,69 @@ func (s *resourceDiscoveryClientStub) CreateResourceDiscovery(_ context.Context,
 	return nil
 }
 
-func (*resourceDiscoveryClientStub) DeleteResourceDiscovery(context.Context, *policyv1alpha1.ResourceDiscovery) error {
+func (s *resourceDiscoveryClientStub) DeleteResourceDiscovery(context.Context, *policyv1alpha1.ResourceDiscovery) error {
+	s.deleteCalled = true
 	return nil
 }
 
 func (*resourceDiscoveryClientStub) UpdateResourceDiscoveryStatus(context.Context, *policyv1alpha1.ResourceDiscovery) error {
 	return nil
+}
+
+func TestGuestResourceDiscoveryDeletionPersistsFinalizerRemoval(t *testing.T) {
+	ctx := context.Background()
+	scheme := runtime.NewScheme()
+	if err := policyv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+
+	discovery := &policyv1alpha1.ResourceDiscovery{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:       "guest-discovery",
+			Namespace:  "guest",
+			Finalizers: []string{policyv1alpha1.ResourceDiscoveryFinalizer},
+		},
+		Spec: policyv1alpha1.ResourceDiscoverySpec{
+			FederationData: &policyv1alpha1.FederationData{
+				RelationType:   policyv1alpha1.ResourceDiscoveryRelationGuest,
+				TechnologyType: policyv1alpha1.ResourceDiscoveryTechnologyK8s,
+			},
+		},
+	}
+	k8sClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(discovery).Build()
+	if err := k8sClient.Delete(ctx, discovery); err != nil {
+		t.Fatal(err)
+	}
+
+	externalClient := &resourceDiscoveryClientStub{}
+	reconciler := &ResourceDiscoveryReconciler{
+		Client:    k8sClient,
+		Scheme:    scheme,
+		K8sClient: externalClient,
+	}
+	_, err := reconciler.Reconcile(ctx, reconcile.Request{
+		NamespacedName: types.NamespacedName{Name: discovery.Name, Namespace: discovery.Namespace},
+	})
+	if err != nil {
+		t.Fatalf("reconcile deletion: %v", err)
+	}
+	if !externalClient.deleteCalled {
+		t.Fatal("expected remote ResourceDiscovery deletion")
+	}
+
+	updated := &policyv1alpha1.ResourceDiscovery{}
+	err = k8sClient.Get(ctx, types.NamespacedName{Name: discovery.Name, Namespace: discovery.Namespace}, updated)
+	if errors.IsNotFound(err) {
+		return
+	}
+	if err != nil {
+		t.Fatalf("get ResourceDiscovery after reconcile: %v", err)
+	}
+	for _, finalizer := range updated.Finalizers {
+		if finalizer == policyv1alpha1.ResourceDiscoveryFinalizer {
+			t.Fatal("ResourceDiscovery finalizer was not persisted as removed")
+		}
+	}
 }
 
 func TestGuestResourceDiscoveryGetsResourceIDLabel(t *testing.T) {

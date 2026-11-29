@@ -86,14 +86,8 @@ func (r *ResourceDiscoveryReconciler) Reconcile(ctx context.Context, req ctrl.Re
 
 	// Defer the patching of the resource to ensure that any changes made during reconciliation are persisted even if an error occurs.
 	defer func() {
-		//If the resource is being deleted, skip further processing to avoid unnecessary updates.
 		isDeleting := !discovery.GetDeletionTimestamp().IsZero()
-		if isDeleting {
-			return
-		}
-
-		// If an error occurred during reconciliation, set the state to Failed unless it's a transient error or the resource is being deleted.
-		if err != nil && !isDeleting {
+		if !isDeleting && err != nil {
 			if !isTransientError(err) {
 				log.Error(err, ">>> [ResourceDiscovery] UNEXPECTED ERROR detected in Reconcile, setting state to Failed before patching", "name", discovery.Name, "namespace", discovery.Namespace)
 				discovery.Status.State = policyv1alpha1.ResourceDiscoveryStateFailed
@@ -124,6 +118,10 @@ func (r *ResourceDiscoveryReconciler) Reconcile(ctx context.Context, req ctrl.Re
 			discovery.Status = *currentStatus
 			// Alignment of the resource version after patching metadata
 			original.SetResourceVersion(discovery.GetResourceVersion())
+		}
+
+		if isDeleting {
+			return
 		}
 
 		// Status Update if changed
