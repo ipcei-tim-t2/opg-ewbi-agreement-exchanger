@@ -124,6 +124,8 @@ type ResourceDiscoveryStatus struct {
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:shortName=discovery
+// +kubebuilder:printcolumn:name="VERSION POLICY ID",type=string,JSONPath=".status.latestVersionId"
+// +kubebuilder:printcolumn:name="STATUS",type=string,JSONPath=".status.state"
 
 // ResourceDiscovery is the Schema for the resourcediscoveries API
 type ResourceDiscovery struct {

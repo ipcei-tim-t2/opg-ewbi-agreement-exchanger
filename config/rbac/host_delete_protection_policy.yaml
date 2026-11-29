@@ -16,10 +16,10 @@ spec:
       - federationagreements
       - resourcediscoveries
   matchConditions:
-  - name: exclude-controller-manager
+  - name: exclude-guest-service-account
     expression: >-
       request.userInfo.username !=
-      "system:serviceaccount:opg-ewbi-agreement-exchanger-system:opg-ewbi-agreement-exchanger-controller-manager"
+      "system:serviceaccount:host:guest-sa-agreement-katalis"
   validations:
   - expression: >-
       !(

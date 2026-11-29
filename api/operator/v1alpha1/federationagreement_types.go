@@ -84,6 +84,8 @@ type FederationAgreementStatus struct {
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:shortName=agreement
+// +kubebuilder:printcolumn:name="VERSION POLICY ID",type=string,JSONPath=".spec.latestVersionId"
+// +kubebuilder:printcolumn:name="STATUS",type=string,JSONPath=".status.state"
 
 // FederationAgreement is the Schema for the federationagreements API
 type FederationAgreement struct {

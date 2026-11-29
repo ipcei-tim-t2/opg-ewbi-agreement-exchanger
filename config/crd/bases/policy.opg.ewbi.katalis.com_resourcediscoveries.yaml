@@ -16,7 +16,14 @@ spec:
     singular: resourcediscovery
   scope: Namespaced
   versions:
-  - name: v1alpha1
+  - additionalPrinterColumns:
+    - jsonPath: .status.latestVersionId
+      name: VERSION POLICY ID
+      type: string
+    - jsonPath: .status.state
+      name: STATUS
+      type: string
+    name: v1alpha1
     schema:
       openAPIV3Schema:
         description: ResourceDiscovery is the Schema for the resourcediscoveries API
