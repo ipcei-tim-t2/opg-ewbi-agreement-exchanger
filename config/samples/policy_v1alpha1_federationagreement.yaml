@@ -4,13 +4,13 @@ metadata:
   labels:
     app.kubernetes.io/name: opg-ewbi-agreement-exchanger
     app.kubernetes.io/managed-by: kustomize
-  namespace: default
+  namespace: guest
   name: federationagreement-sample
 spec:
   relationType: GUEST
   technologyType: K8S
   latestVersionId: v1
   k8sOptions:
-    namespace: default
-    secretName: host-kubeconfig
+    namespace: host
+    secretName: kubeconfig-secret 
     contextName: host

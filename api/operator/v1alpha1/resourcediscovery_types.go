@@ -123,6 +123,7 @@ type ResourceDiscoveryStatus struct {
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
+// +kubebuilder:resource:shortName=discovery
 
 // ResourceDiscovery is the Schema for the resourcediscoveries API
 type ResourceDiscovery struct {
