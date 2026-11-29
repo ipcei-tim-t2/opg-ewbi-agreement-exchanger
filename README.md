@@ -61,6 +61,18 @@ kubectl -n <namespace> patch resourcediscovery <name> --subresource=status \
   --type=merge -p '{"status":{"latestVersionId":"<version-id>","state":"AVAILABLE"}}'
 ```
 
+For Kubernetes transport, create a dedicated guest identity on the host cluster:
+
+```sh
+kubectl --context <host-context> apply -f config/samples/sa-guest.yaml
+```
+
+This grants `guest-sa` access only to `FederationAgreement` and `ResourceDiscovery`
+resources in the `host` namespace. Use credentials for this ServiceAccount in the
+guest's kubeconfig Secret (`secretName`); the manifest does not create that
+kubeconfig or Secret. Do not use an administrator kubeconfig for the guest
+connection, since this Role cannot restrict permissions granted by other credentials.
+
 ### To Uninstall
 **Delete the instances (CRs) from the cluster:**
 
@@ -108,21 +120,16 @@ kubectl apply -f https://raw.githubusercontent.com/<org>/opg-ewbi-agreement-exch
 
 ### By providing a Helm Chart
 
-1. Build the chart using the optional helm plugin
+Regenerate the Helm chart and reapply the repository's customizations with:
 
-```sh
-kubebuilder edit --plugins=helm/v2-alpha
+```bash
+bash hack/build-chart
 ```
 
-2. See that a chart was generated under 'dist/chart', and users
-can obtain this solution from there.
-
-**NOTE:** If you change the project, you need to update the Helm Chart
-using the same command above to sync the latest changes. Furthermore,
-if you create webhooks, you need to use the above command with
-the '--force' flag and manually ensure that any custom configuration
-previously added to 'dist/chart/values.yaml' or 'dist/chart/manager/manager.yaml'
-is manually re-applied afterwards.
+This builds the installer, generates `dist/chart`, then applies the maintained
+customizations in `hack/build-chart` (fullname override, resource names, and
+namespace-qualified RBAC/policy names). Edit that patch script rather than the
+generated files under `dist/chart`.
 
 ## Contributing
 

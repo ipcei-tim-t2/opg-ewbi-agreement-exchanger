@@ -83,6 +83,7 @@ type FederationAgreementStatus struct {
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
+// +kubebuilder:resource:shortName=agreement
 
 // FederationAgreement is the Schema for the federationagreements API
 type FederationAgreement struct {

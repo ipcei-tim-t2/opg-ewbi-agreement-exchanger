@@ -11,6 +11,8 @@ spec:
     kind: FederationAgreement
     listKind: FederationAgreementList
     plural: federationagreements
+    shortNames:
+    - agreement
     singular: federationagreement
   scope: Namespaced
   versions:

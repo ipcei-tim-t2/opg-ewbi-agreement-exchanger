@@ -1,0 +1,155 @@
+{{- if .Values.crd.enabled }}
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    {{- if .Values.crd.keep }}
+    "helm.sh/resource-policy": keep
+    {{- end }}
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: resourcediscoveries.policy.opg.ewbi.katalis.com
+spec:
+  group: policy.opg.ewbi.katalis.com
+  names:
+    kind: ResourceDiscovery
+    listKind: ResourceDiscoveryList
+    plural: resourcediscoveries
+    shortNames:
+    - discovery
+    singular: resourcediscovery
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: ResourceDiscovery is the Schema for the resourcediscoveries API
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the desired state of ResourceDiscovery
+            properties:
+              federationData:
+                properties:
+                  k8sOptions:
+                    description: K8sOptions contains the Kubernetes connection details
+                      used to reach the host cluster.
+                    properties:
+                      contextName:
+                        type: string
+                      namespace:
+                        type: string
+                      secretName:
+                        type: string
+                    required:
+                    - namespace
+                    type: object
+                  origOPCountryCode:
+                    description: ISO 3166-1 Alpha-2 code for the country of the partner
+                      operator.
+                    pattern: ^[A-Z]{2}$
+                    type: string
+                  origOPFederationId:
+                    description: Globally unique identifier allocated to an operator
+                      platform.
+                    pattern: ^[A-Za-z0-9][A-Za-z0-9-]*$
+                    type: string
+                  relationType:
+                    description: Relation type of the operator in the federation.
+                    enum:
+                    - HOST
+                    - GUEST
+                    type: string
+                  restOptions:
+                    description: RestOptions contains the REST connection details
+                      used to reach the federation partner.
+                    properties:
+                      partnerStatusLink:
+                        pattern: ^https?://[^\s/$.?#].[^\s]*$
+                        type: string
+                      tokenUrl:
+                        pattern: ^https?://[^\s/$.?#].[^\s]*$
+                        type: string
+                    required:
+                    - partnerStatusLink
+                    type: object
+                  technologyType:
+                    description: Technology used to communicate with the federation
+                      partner.
+                    enum:
+                    - K8S
+                    - REST
+                    type: string
+                required:
+                - relationType
+                - technologyType
+                type: object
+                x-kubernetes-validations:
+                - message: If technologyType is 'REST', restOptions must be specified
+                    and k8sOptions must be omitted
+                  rule: 'self.technologyType == ''REST'' ? has(self.restOptions) &&
+                    !has(self.k8sOptions) : true'
+                - message: If technologyType is 'K8S', k8sOptions must be specified
+                    and restOptions must be omitted
+                  rule: 'self.technologyType == ''K8S'' ? has(self.k8sOptions) &&
+                    !has(self.restOptions) : true'
+                - message: technologyType is required to set restOptions or k8sOptions
+                  rule: '!has(self.technologyType) || size(self.technologyType) ==
+                    0 ? !has(self.restOptions) && !has(self.k8sOptions) : true'
+                - message: tokenUrl is required for GUEST using REST
+                  rule: '(has(self.relationType) && self.relationType == ''GUEST''
+                    && has(self.restOptions)) ? has(self.restOptions.tokenUrl) : true'
+                - message: k8sOptions.namespace is required when technologyType is
+                    K8S
+                  rule: 'self.technologyType == ''K8S'' ? has(self.k8sOptions) &&
+                    size(self.k8sOptions.namespace) > 0 : true'
+                - message: k8sOptions.secretName and k8sOptions.contextName are required
+                    for GUEST using K8S
+                  rule: 'self.relationType == ''GUEST'' && self.technologyType ==
+                    ''K8S'' ? has(self.k8sOptions.secretName) && size(self.k8sOptions.secretName)
+                    > 0 && has(self.k8sOptions.contextName) && size(self.k8sOptions.contextName)
+                    > 0 : true'
+            required:
+            - federationData
+            type: object
+          status:
+            description: status defines the observed state of ResourceDiscovery
+            properties:
+              latestVersionId:
+                description: LatestVersionId is the host-provided identifier of the
+                  latest available version.
+                minLength: 1
+                type: string
+              state:
+                description: State of the resource discovery.
+                enum:
+                - FAILED
+                - TEMPORARY_FAILURE
+                - AVAILABLE
+                - LOCKED
+                - NOT_AVAILABLE
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
+{{- end }}

@@ -1,0 +1,25 @@
+{{- if .Values.rbac.helpers.enabled }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    app.kubernetes.io/name: {{ include "opg-ewbi-agreement-exchanger.name" . }}
+    helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version | replace "+" "_" }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  name: {{ include "opg-ewbi-agreement-exchanger.resourceName" (dict "suffix" (printf "%s-%s" "federationagreement-admin-role" $.Release.Namespace) "context" $) }}
+  namespace: {{ .Release.Namespace }}
+rules:
+- apiGroups:
+  - policy.opg.ewbi.katalis.com
+  resources:
+  - federationagreements
+  verbs:
+  - '*'
+- apiGroups:
+  - policy.opg.ewbi.katalis.com
+  resources:
+  - federationagreements/status
+  verbs:
+  - get
+{{- end }}

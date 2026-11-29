@@ -1,0 +1,14 @@
+apiVersion: v2
+name: opg-ewbi-agreement-exchanger
+description: A Helm chart to distribute opg-ewbi-agreement-exchanger
+type: application
+
+version: 0.1.0
+appVersion: "1.0.0-local"
+
+keywords:
+  - kubernetes
+  - operator
+
+annotations:
+  kubebuilder.io/generated-by: kubebuilder

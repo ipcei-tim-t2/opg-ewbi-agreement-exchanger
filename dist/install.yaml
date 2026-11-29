@@ -1,0 +1,790 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: opg-ewbi-agreement-exchanger
+    control-plane: controller-manager
+  name: opg-ewbi-agreement-exchanger-system
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: federationagreements.policy.opg.ewbi.katalis.com
+spec:
+  group: policy.opg.ewbi.katalis.com
+  names:
+    kind: FederationAgreement
+    listKind: FederationAgreementList
+    plural: federationagreements
+    shortNames:
+    - agreement
+    singular: federationagreement
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: FederationAgreement is the Schema for the federationagreements
+          API
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the desired state of FederationAgreement
+            properties:
+              k8sOptions:
+                description: K8sOptions contains the Kubernetes connection details
+                  used to reach the host cluster.
+                properties:
+                  contextName:
+                    type: string
+                  namespace:
+                    type: string
+                  secretName:
+                    type: string
+                required:
+                - namespace
+                type: object
+              latestVersionId:
+                description: LatestVersionId identifies the latest available ResourceDiscovery
+                  version.
+                minLength: 1
+                type: string
+              relationType:
+                description: Relation type of the operator in the federation.
+                enum:
+                - HOST
+                - GUEST
+                type: string
+              restOptions:
+                description: RestOptions contains the REST connection details used
+                  to reach the federation partner.
+                properties:
+                  partnerStatusLink:
+                    pattern: ^https?://[^\s/$.?#].[^\s]*$
+                    type: string
+                  tokenUrl:
+                    pattern: ^https?://[^\s/$.?#].[^\s]*$
+                    type: string
+                required:
+                - partnerStatusLink
+                type: object
+              technologyType:
+                description: Technology used to communicate with the federation partner.
+                enum:
+                - K8S
+                - REST
+                type: string
+            required:
+            - latestVersionId
+            - relationType
+            - technologyType
+            type: object
+            x-kubernetes-validations:
+            - message: If technologyType is 'REST', restOptions must be specified
+                and k8sOptions must be omitted
+              rule: 'self.technologyType == ''REST'' ? has(self.restOptions) && !has(self.k8sOptions)
+                : true'
+            - message: If technologyType is 'K8S', k8sOptions must be specified and
+                restOptions must be omitted
+              rule: 'self.technologyType == ''K8S'' ? has(self.k8sOptions) && !has(self.restOptions)
+                : true'
+            - message: technologyType is required to set restOptions or k8sOptions
+              rule: '!has(self.technologyType) || size(self.technologyType) == 0 ?
+                !has(self.restOptions) && !has(self.k8sOptions) : true'
+            - message: tokenUrl is required for GUEST using REST
+              rule: '(has(self.relationType) && self.relationType == ''GUEST'' &&
+                has(self.restOptions)) ? has(self.restOptions.tokenUrl) : true'
+            - message: k8sOptions.namespace is required when technologyType is K8S
+              rule: 'self.technologyType == ''K8S'' ? has(self.k8sOptions) && size(self.k8sOptions.namespace)
+                > 0 : true'
+            - message: k8sOptions.secretName and k8sOptions.contextName are required
+                for GUEST using K8S
+              rule: 'self.relationType == ''GUEST'' && self.technologyType == ''K8S''
+                ? has(self.k8sOptions.secretName) && size(self.k8sOptions.secretName)
+                > 0 && has(self.k8sOptions.contextName) && size(self.k8sOptions.contextName)
+                > 0 : true'
+          status:
+            description: status defines the observed state of FederationAgreement
+            properties:
+              state:
+                description: State of the federation agreement.
+                enum:
+                - FAILED
+                - TEMPORARY_FAILURE
+                - AVAILABLE
+                - LOCKED
+                - NOT_AVAILABLE
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: resourcediscoveries.policy.opg.ewbi.katalis.com
+spec:
+  group: policy.opg.ewbi.katalis.com
+  names:
+    kind: ResourceDiscovery
+    listKind: ResourceDiscoveryList
+    plural: resourcediscoveries
+    shortNames:
+    - discovery
+    singular: resourcediscovery
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: ResourceDiscovery is the Schema for the resourcediscoveries API
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the desired state of ResourceDiscovery
+            properties:
+              federationData:
+                properties:
+                  k8sOptions:
+                    description: K8sOptions contains the Kubernetes connection details
+                      used to reach the host cluster.
+                    properties:
+                      contextName:
+                        type: string
+                      namespace:
+                        type: string
+                      secretName:
+                        type: string
+                    required:
+                    - namespace
+                    type: object
+                  origOPCountryCode:
+                    description: ISO 3166-1 Alpha-2 code for the country of the partner
+                      operator.
+                    pattern: ^[A-Z]{2}$
+                    type: string
+                  origOPFederationId:
+                    description: Globally unique identifier allocated to an operator
+                      platform.
+                    pattern: ^[A-Za-z0-9][A-Za-z0-9-]*$
+                    type: string
+                  relationType:
+                    description: Relation type of the operator in the federation.
+                    enum:
+                    - HOST
+                    - GUEST
+                    type: string
+                  restOptions:
+                    description: RestOptions contains the REST connection details
+                      used to reach the federation partner.
+                    properties:
+                      partnerStatusLink:
+                        pattern: ^https?://[^\s/$.?#].[^\s]*$
+                        type: string
+                      tokenUrl:
+                        pattern: ^https?://[^\s/$.?#].[^\s]*$
+                        type: string
+                    required:
+                    - partnerStatusLink
+                    type: object
+                  technologyType:
+                    description: Technology used to communicate with the federation
+                      partner.
+                    enum:
+                    - K8S
+                    - REST
+                    type: string
+                required:
+                - relationType
+                - technologyType
+                type: object
+                x-kubernetes-validations:
+                - message: If technologyType is 'REST', restOptions must be specified
+                    and k8sOptions must be omitted
+                  rule: 'self.technologyType == ''REST'' ? has(self.restOptions) &&
+                    !has(self.k8sOptions) : true'
+                - message: If technologyType is 'K8S', k8sOptions must be specified
+                    and restOptions must be omitted
+                  rule: 'self.technologyType == ''K8S'' ? has(self.k8sOptions) &&
+                    !has(self.restOptions) : true'
+                - message: technologyType is required to set restOptions or k8sOptions
+                  rule: '!has(self.technologyType) || size(self.technologyType) ==
+                    0 ? !has(self.restOptions) && !has(self.k8sOptions) : true'
+                - message: tokenUrl is required for GUEST using REST
+                  rule: '(has(self.relationType) && self.relationType == ''GUEST''
+                    && has(self.restOptions)) ? has(self.restOptions.tokenUrl) : true'
+                - message: k8sOptions.namespace is required when technologyType is
+                    K8S
+                  rule: 'self.technologyType == ''K8S'' ? has(self.k8sOptions) &&
+                    size(self.k8sOptions.namespace) > 0 : true'
+                - message: k8sOptions.secretName and k8sOptions.contextName are required
+                    for GUEST using K8S
+                  rule: 'self.relationType == ''GUEST'' && self.technologyType ==
+                    ''K8S'' ? has(self.k8sOptions.secretName) && size(self.k8sOptions.secretName)
+                    > 0 && has(self.k8sOptions.contextName) && size(self.k8sOptions.contextName)
+                    > 0 : true'
+            required:
+            - federationData
+            type: object
+          status:
+            description: status defines the observed state of ResourceDiscovery
+            properties:
+              latestVersionId:
+                description: LatestVersionId is the host-provided identifier of the
+                  latest available version.
+                minLength: 1
+                type: string
+              state:
+                description: State of the resource discovery.
+                enum:
+                - FAILED
+                - TEMPORARY_FAILURE
+                - AVAILABLE
+                - LOCKED
+                - NOT_AVAILABLE
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: opg-ewbi-agreement-exchanger
+  name: opg-ewbi-agreement-exchanger-controller-manager
+  namespace: opg-ewbi-agreement-exchanger-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: opg-ewbi-agreement-exchanger
+  name: opg-ewbi-agreement-exchanger-federationagreement-admin-role
+  namespace: opg-ewbi-agreement-exchanger-system
+rules:
+- apiGroups:
+  - policy.opg.ewbi.katalis.com
+  resources:
+  - federationagreements
+  verbs:
+  - '*'
+- apiGroups:
+  - policy.opg.ewbi.katalis.com
+  resources:
+  - federationagreements/status
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: opg-ewbi-agreement-exchanger
+  name: opg-ewbi-agreement-exchanger-federationagreement-editor-role
+  namespace: opg-ewbi-agreement-exchanger-system
+rules:
+- apiGroups:
+  - policy.opg.ewbi.katalis.com
+  resources:
+  - federationagreements
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - policy.opg.ewbi.katalis.com
+  resources:
+  - federationagreements/status
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: opg-ewbi-agreement-exchanger
+  name: opg-ewbi-agreement-exchanger-federationagreement-viewer-role
+  namespace: opg-ewbi-agreement-exchanger-system
+rules:
+- apiGroups:
+  - policy.opg.ewbi.katalis.com
+  resources:
+  - federationagreements
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - policy.opg.ewbi.katalis.com
+  resources:
+  - federationagreements/status
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: opg-ewbi-agreement-exchanger
+  name: opg-ewbi-agreement-exchanger-leader-election-role
+  namespace: opg-ewbi-agreement-exchanger-system
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - configmaps
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+- apiGroups:
+  - coordination.k8s.io
+  resources:
+  - leases
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+- apiGroups:
+  - ""
+  resources:
+  - events
+  verbs:
+  - create
+  - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: opg-ewbi-agreement-exchanger
+  name: opg-ewbi-agreement-exchanger-resourcediscovery-admin-role
+  namespace: opg-ewbi-agreement-exchanger-system
+rules:
+- apiGroups:
+  - policy.opg.ewbi.katalis.com
+  resources:
+  - resourcediscoveries
+  verbs:
+  - '*'
+- apiGroups:
+  - policy.opg.ewbi.katalis.com
+  resources:
+  - resourcediscoveries/status
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: opg-ewbi-agreement-exchanger
+  name: opg-ewbi-agreement-exchanger-resourcediscovery-editor-role
+  namespace: opg-ewbi-agreement-exchanger-system
+rules:
+- apiGroups:
+  - policy.opg.ewbi.katalis.com
+  resources:
+  - resourcediscoveries
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - policy.opg.ewbi.katalis.com
+  resources:
+  - resourcediscoveries/status
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: opg-ewbi-agreement-exchanger
+  name: opg-ewbi-agreement-exchanger-resourcediscovery-viewer-role
+  namespace: opg-ewbi-agreement-exchanger-system
+rules:
+- apiGroups:
+  - policy.opg.ewbi.katalis.com
+  resources:
+  - resourcediscoveries
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - policy.opg.ewbi.katalis.com
+  resources:
+  - resourcediscoveries/status
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: opg-ewbi-agreement-exchanger-manager-role
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - namespaces
+  verbs:
+  - create
+- apiGroups:
+  - ""
+  resources:
+  - secrets
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - admissionregistration.k8s.io
+  resources:
+  - validatingadmissionpolicies
+  - validatingadmissionpolicybindings
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - policy.opg.ewbi.katalis.com
+  resources:
+  - federationagreements
+  - resourcediscoveries
+  verbs:
+  - '*'
+- apiGroups:
+  - policy.opg.ewbi.katalis.com
+  resources:
+  - federationagreements/finalizers
+  - resourcediscoveries/finalizers
+  verbs:
+  - update
+- apiGroups:
+  - policy.opg.ewbi.katalis.com
+  resources:
+  - federationagreements/status
+  - resourcediscoveries/status
+  verbs:
+  - get
+  - patch
+  - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: opg-ewbi-agreement-exchanger-metrics-auth-role
+rules:
+- apiGroups:
+  - authentication.k8s.io
+  resources:
+  - tokenreviews
+  verbs:
+  - create
+- apiGroups:
+  - authorization.k8s.io
+  resources:
+  - subjectaccessreviews
+  verbs:
+  - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: opg-ewbi-agreement-exchanger-metrics-reader
+rules:
+- nonResourceURLs:
+  - /metrics
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: opg-ewbi-agreement-exchanger-opg-ewbi-agreement-exchanger-manager-policy
+rules:
+- apiGroups:
+  - admissionregistration.k8s.io
+  resources:
+  - validatingadmissionpolicies
+  - validatingadmissionpolicybindings
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: opg-ewbi-agreement-exchanger
+  name: opg-ewbi-agreement-exchanger-leader-election-rolebinding
+  namespace: opg-ewbi-agreement-exchanger-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: opg-ewbi-agreement-exchanger-leader-election-role
+subjects:
+- kind: ServiceAccount
+  name: opg-ewbi-agreement-exchanger-controller-manager
+  namespace: opg-ewbi-agreement-exchanger-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: opg-ewbi-agreement-exchanger
+  name: opg-ewbi-agreement-exchanger-manager-rolebinding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: opg-ewbi-agreement-exchanger-manager-role
+subjects:
+- kind: ServiceAccount
+  name: opg-ewbi-agreement-exchanger-controller-manager
+  namespace: opg-ewbi-agreement-exchanger-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: opg-ewbi-agreement-exchanger-metrics-auth-rolebinding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: opg-ewbi-agreement-exchanger-metrics-auth-role
+subjects:
+- kind: ServiceAccount
+  name: opg-ewbi-agreement-exchanger-controller-manager
+  namespace: opg-ewbi-agreement-exchanger-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: opg-ewbi-agreement-exchanger-opg-ewbi-agreement-exchanger-manager-policybinding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: opg-ewbi-agreement-exchanger-opg-ewbi-agreement-exchanger-manager-policy
+subjects:
+- kind: ServiceAccount
+  name: opg-ewbi-agreement-exchanger-controller-manager
+  namespace: opg-ewbi-agreement-exchanger-system
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: opg-ewbi-agreement-exchanger
+    control-plane: controller-manager
+  name: opg-ewbi-agreement-exchanger-controller-manager-metrics-service
+  namespace: opg-ewbi-agreement-exchanger-system
+spec:
+  ports:
+  - name: https
+    port: 8443
+    protocol: TCP
+    targetPort: 8443
+  selector:
+    app.kubernetes.io/name: opg-ewbi-agreement-exchanger
+    control-plane: controller-manager
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: opg-ewbi-agreement-exchanger
+    control-plane: controller-manager
+  name: opg-ewbi-agreement-exchanger-controller-manager
+  namespace: opg-ewbi-agreement-exchanger-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: opg-ewbi-agreement-exchanger
+      control-plane: controller-manager
+  template:
+    metadata:
+      annotations:
+        kubectl.kubernetes.io/default-container: manager
+      labels:
+        app.kubernetes.io/name: opg-ewbi-agreement-exchanger
+        control-plane: controller-manager
+    spec:
+      containers:
+      - args:
+        - --metrics-bind-address=:8443
+        - --leader-elect
+        - --health-probe-bind-address=:8081
+        command:
+        - /manager
+        image: agreement-exchanger-operator:1.0.0-local
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8081
+          initialDelaySeconds: 15
+          periodSeconds: 20
+        name: manager
+        ports:
+        - containerPort: 8081
+          name: health
+          protocol: TCP
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: 8081
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        resources:
+          limits:
+            cpu: 500m
+            memory: 128Mi
+          requests:
+            cpu: 10m
+            memory: 64Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        volumeMounts: []
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: opg-ewbi-agreement-exchanger-controller-manager
+      terminationGracePeriodSeconds: 10
+      volumes: []
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: opg-ewbi-agreement-exchanger-opg-ewbi-agreement-exchanger-host-delete-protection-policy
+  namespace: opg-ewbi-agreement-exchanger-system
+spec:
+  failurePolicy: Fail
+  matchConditions:
+  - expression: request.userInfo.username != "system:serviceaccount:opg-ewbi-agreement-exchanger-system:opg-ewbi-agreement-exchanger-controller-manager"
+    name: exclude-controller-manager
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - policy.opg.ewbi.katalis.com
+      apiVersions:
+      - v1alpha1
+      operations:
+      - DELETE
+      resources:
+      - federationagreements
+      - resourcediscoveries
+  validations:
+  - expression: |-
+      !(
+
+        request.resource.resource == "resourcediscoveries"
+          ? (has(oldObject.spec.federationData) &&
+             has(oldObject.spec.federationData.relationType) &&
+             oldObject.spec.federationData.relationType == "HOST")
+          : (has(oldObject.spec) &&
+             has(oldObject.spec.relationType) &&
+             oldObject.spec.relationType == "HOST")
+      )
+    messageExpression: '"deletion of HOST-relation FederationAgreement and ResourceDiscovery
+      resources is prohibited"'
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: opg-ewbi-agreement-exchanger-opg-ewbi-agreement-exchanger-host-delete-protection-policy-binding
+  namespace: opg-ewbi-agreement-exchanger-system
+spec:
+  policyName: opg-ewbi-agreement-exchanger-opg-ewbi-agreement-exchanger-host-delete-protection-policy
+  validationActions:
+  - Deny
