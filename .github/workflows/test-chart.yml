@@ -44,7 +44,9 @@ jobs:
           kind load docker-image $IMG
 
       - name: Install Helm
-        run: make install-helm
+        uses: azure/setup-helm@v5.0.0
+        with:
+          version: v3.16.0
 
       - name: Lint Helm Chart
         run: |
@@ -71,8 +73,15 @@ jobs:
 
       - name: Deploy manager via Helm
         run: |
-          make helm-deploy
+          helm upgrade --install agreement-exchanger ./dist/chart \
+            --namespace guest \
+            --create-namespace \
+            --set crd.enabled=true \
+            --set manager.image.repository=controller \
+            --set manager.image.tag=latest \
+            --wait \
+            --timeout 180s
 
       - name: Check Helm release status
         run: |
-          make helm-status
+          helm status agreement-exchanger --namespace guest
