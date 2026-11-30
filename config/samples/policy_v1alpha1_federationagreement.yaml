@@ -9,7 +9,7 @@ metadata:
 spec:
   relationType: GUEST
   technologyType: K8S
-  latestVersionId: v1
+  latestVersionId: policy-v1
   k8sOptions:
     namespace: host
     secretName: kubeconfig-secret 

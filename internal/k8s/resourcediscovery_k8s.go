@@ -34,11 +34,15 @@ type ResourceDiscoveryReconciler struct {
 func (r *ResourceDiscoveryReconciler) CreateResourceDiscovery(ctx context.Context, discovery *ewbiv1alpha1.ResourceDiscovery) error {
 	federationData := discovery.Spec.FederationData
 	options := federationData.K8sOptions
+	remoteName := discovery.Labels[ewbiv1alpha1.ResourceDiscoveryIdLabel]
 	hostDiscovery := &ewbiv1alpha1.ResourceDiscovery{
 		TypeMeta: discovery.TypeMeta,
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      discovery.Name,
+			Name:      remoteName,
 			Namespace: options.Namespace,
+			Labels: map[string]string{
+				ewbiv1alpha1.ResourceDiscoveryIdLabel: remoteName,
+			},
 		},
 		Spec: ewbiv1alpha1.ResourceDiscoverySpec{
 			FederationData: &ewbiv1alpha1.FederationData{
@@ -64,7 +68,7 @@ func (r *ResourceDiscoveryReconciler) UpdateResourceDiscoveryStatus(ctx context.
 	hostDiscovery := &ewbiv1alpha1.ResourceDiscovery{}
 	if err := GetRemoteResource(
 		ctx, r.Client, r.Scheme, discovery.Spec.FederationData.K8sOptions, hostDiscovery,
-		discovery.Name, discovery.Name, discovery.Namespace, "[ResourceDiscovery][K8s]",
+		discovery.Labels[ewbiv1alpha1.ResourceDiscoveryIdLabel], discovery.Name, discovery.Namespace, "[ResourceDiscovery][K8s]",
 	); err != nil {
 		return err
 	}
@@ -77,7 +81,7 @@ func (r *ResourceDiscoveryReconciler) UpdateResourceDiscoveryStatus(ctx context.
 func (r *ResourceDiscoveryReconciler) DeleteResourceDiscovery(ctx context.Context, discovery *ewbiv1alpha1.ResourceDiscovery) error {
 	return DeleteRemoteResource(
 		ctx, r.Client, r.Scheme, discovery.Spec.FederationData.K8sOptions,
-		&ewbiv1alpha1.ResourceDiscovery{}, discovery.Name,
+		&ewbiv1alpha1.ResourceDiscovery{}, discovery.Labels[ewbiv1alpha1.ResourceDiscoveryIdLabel],
 		discovery.Name, discovery.Namespace, "resourcediscoveries", "[ResourceDiscovery][K8s]",
 	)
 }
