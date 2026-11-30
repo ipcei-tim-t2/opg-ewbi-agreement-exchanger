@@ -73,8 +73,7 @@ func (w *remoteResourceWatcher) Start(
 			if !okOld || !okNew || newResource.GetName() != remoteName {
 				return
 			}
-			if reflect.DeepEqual(oldResource.Object["spec"], newResource.Object["spec"]) &&
-				reflect.DeepEqual(oldResource.Object["status"], newResource.Object["status"]) {
+			if reflect.DeepEqual(oldResource.Object["status"], newResource.Object["status"]) {
 				return
 			}
 			select {
