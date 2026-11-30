@@ -14,3 +14,7 @@ spec:
     namespace: host
     secretName: kubeconfig-secret 
     contextName: host
+
+# The status section is commented to be applicable on a test cluster.
+# status:
+#   state: AVAILABLE

@@ -6,7 +6,6 @@ set -euo pipefail
 #   ./hack/patch-resource.sh -r agreement <name>
 
 NAMESPACE="host"
-POLICY_ID="policy-v1"
 
 error() {
   echo "Error: $*" >&2
@@ -24,7 +23,51 @@ case "$RESOURCE_TYPE" in
       --namespace "$NAMESPACE" \
       --subresource=status \
       --type=merge \
-      --patch "{\"status\":{\"latestVersionId\":\"${POLICY_ID}\"}}" >/dev/null
+      --patch '{
+        "status": {
+          "latestVersionId": "policy-v1",
+          "regions": [
+            {
+              "name": "Norther Italy",
+              "country": "Italy",
+              "features": {
+                "hcpEnabled": true,
+                "gpuAcceleration": true
+              }
+            },
+            {
+              "name": "Center Italy",
+              "country": "Italy",
+              "features": {
+                "energyConsumption": 65,
+                "slaTier": "gold"
+              }
+            },
+            {
+              "name": "South Italy",
+              "country": "Italy",
+              "features": {
+                "renewableEnergy": true,
+                "dataCenterTier": "tier-3"
+              }
+            }
+          ],
+          "rules": [
+            {
+              "id": "dataresidency",
+              "name": "Data residency",
+              "description": "Data must remain in Italy.",
+              "value": "Italy"
+            },
+            {
+              "id": "datadeletionuponexit",
+              "name": "Data deletion upon exit",
+              "description": "Data is deleted when the guest exits the federation.",
+              "value": "true"
+            }
+          ]
+        }
+      }' >/dev/null
     echo "Patch completed successfully for ResourceDiscovery '${RESOURCE_NAME}' in namespace '${NAMESPACE}'."
     ;;
   agreement)
