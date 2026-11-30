@@ -119,6 +119,83 @@ type ResourceDiscoveryStatus struct {
 	// +kubebuilder:validation:Enum=FAILED;TEMPORARY_FAILURE;AVAILABLE;LOCKED;NOT_AVAILABLE
 	// State of the resource discovery.
 	State ResourceDiscoveryState `json:"state,omitempty"`
+
+	// +kubebuilder:validation:Required
+	// +kubebuilder:default={}
+	Regions []ProvidedRegion `json:"regions"`
+
+	Rules []ProvidedPolicyRule `json:"rules,omitempty"`
+}
+
+// ProvidedRegion describes a region provided by the host.
+type ProvidedRegion struct {
+	// Name is the display name of the region.
+	Name string `json:"name"`
+
+	// Country is the country where the region is located.
+	Country string `json:"country"`
+
+	// Features contains region-specific properties.
+	// +kubebuilder:validation:Required
+	Features ProvidedRegionFeatures `json:"features"`
+}
+
+// ProvidedRegionFeatures contains optional, region-specific capabilities.
+type ProvidedRegionFeatures struct {
+	// HCPEnabled indicates whether HCP is enabled in the region.
+	// Example: true.
+	HCPEnabled *bool `json:"hcpEnabled,omitempty"`
+
+	// GPUAcceleration indicates whether GPU acceleration is available.
+	// Example: true.
+	GPUAcceleration *bool `json:"gpuAcceleration,omitempty"`
+
+	// EnergyConsumption is the region's energy consumption value.
+	// Example: 75.
+	EnergyConsumption *int64 `json:"energyConsumption,omitempty"`
+
+	// SLATier is the service-level agreement tier available in the region.
+	// Example: "gold".
+	SLATier *string `json:"slaTier,omitempty"`
+
+	// DataCenterTier is the data center tier available in the region.
+	// Example: "tier-3".
+	DataCenterTier *string `json:"dataCenterTier,omitempty"`
+
+	// RenewableEnergy indicates whether renewable energy is used.
+	// Example: true.
+	RenewableEnergy *bool `json:"renewableEnergy,omitempty"`
+
+	// NetworkBandwidth is the available network bandwidth value.
+	// Example: 1000.
+	NetworkBandwidth *int64 `json:"networkBandwidth,omitempty"`
+
+	// StorageCapacity is the available storage capacity value.
+	// Example: 500.
+	StorageCapacity *int64 `json:"storageCapacity,omitempty"`
+
+	// CarbonIntensity is the carbon intensity value for the region.
+	// Example: 42.
+	CarbonIntensity *int64 `json:"carbonIntensity,omitempty"`
+}
+
+// ProvidedPolicyRule describes a host policy rule for the guest.
+type ProvidedPolicyRule struct {
+	// +kubebuilder:validation:Required
+	// ID is the policy rule identifier.
+	ID string `json:"id"`
+
+	// +kubebuilder:validation:Required
+	// Name is the policy rule name.
+	Name string `json:"name"`
+
+	// +kubebuilder:validation:Required
+	// Description explains the policy rule.
+	Description string `json:"description"`
+
+	// +kubebuilder:validation:Required
+	// Value is the value associated with the policy rule.
+	Value string `json:"value"`
 }
 
 // +kubebuilder:object:root=true

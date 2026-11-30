@@ -139,6 +139,100 @@ spec:
                   latest available version.
                 minLength: 1
                 type: string
+              regions:
+                default: []
+                items:
+                  description: ProvidedRegion describes a region provided by the host.
+                  properties:
+                    country:
+                      description: Country is the country where the region is located.
+                      type: string
+                    features:
+                      description: Features contains region-specific properties.
+                      properties:
+                        carbonIntensity:
+                          description: |-
+                            CarbonIntensity is the carbon intensity value for the region.
+                            Example: 42.
+                          format: int64
+                          type: integer
+                        dataCenterTier:
+                          description: |-
+                            DataCenterTier is the data center tier available in the region.
+                            Example: "tier-3".
+                          type: string
+                        energyConsumption:
+                          description: |-
+                            EnergyConsumption is the region's energy consumption value.
+                            Example: 75.
+                          format: int64
+                          type: integer
+                        gpuAcceleration:
+                          description: |-
+                            GPUAcceleration indicates whether GPU acceleration is available.
+                            Example: true.
+                          type: boolean
+                        hcpEnabled:
+                          description: |-
+                            HCPEnabled indicates whether HCP is enabled in the region.
+                            Example: true.
+                          type: boolean
+                        networkBandwidth:
+                          description: |-
+                            NetworkBandwidth is the available network bandwidth value.
+                            Example: 1000.
+                          format: int64
+                          type: integer
+                        renewableEnergy:
+                          description: |-
+                            RenewableEnergy indicates whether renewable energy is used.
+                            Example: true.
+                          type: boolean
+                        slaTier:
+                          description: |-
+                            SLATier is the service-level agreement tier available in the region.
+                            Example: "gold".
+                          type: string
+                        storageCapacity:
+                          description: |-
+                            StorageCapacity is the available storage capacity value.
+                            Example: 500.
+                          format: int64
+                          type: integer
+                      type: object
+                    name:
+                      description: Name is the display name of the region.
+                      type: string
+                  required:
+                  - country
+                  - features
+                  - name
+                  type: object
+                type: array
+              rules:
+                items:
+                  description: ProvidedPolicyRule describes a host policy rule for
+                    the guest.
+                  properties:
+                    description:
+                      description: Description explains the policy rule.
+                      type: string
+                    id:
+                      description: ID is the policy rule identifier.
+                      type: string
+                    name:
+                      description: Name is the policy rule name.
+                      type: string
+                    value:
+                      description: Value is the value associated with the policy rule.
+                      type: string
+                  required:
+                  - description
+                  - id
+                  - name
+                  - value
+                  type: object
+                type: array
               state:
                 description: State of the resource discovery.
                 enum:
@@ -148,6 +242,8 @@ spec:
                 - LOCKED
                 - NOT_AVAILABLE
                 type: string
+            required:
+            - regions
             type: object
         required:
         - spec
