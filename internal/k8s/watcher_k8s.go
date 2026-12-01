@@ -55,18 +55,18 @@ func (w *remoteResourceWatcher) Start(
 	ctx context.Context,
 	dynClient dynamic.Interface,
 	namespace, remoteName, localName, localNamespace, group, version, resource string,
-) {
+) error {
 	watchKey := fmt.Sprintf("%s/%s/%s/%s", resource, namespace, remoteName, localName)
 	cancelCtx, cancel := context.WithCancel(ctx)
 	if _, loaded := w.active.LoadOrStore(watchKey, cancel); loaded {
 		cancel()
-		return
+		return nil
 	}
 
 	gvr := schema.GroupVersionResource{Group: group, Version: version, Resource: resource}
 	factory := dynamicinformer.NewFilteredDynamicSharedInformerFactory(dynClient, 0, namespace, nil)
 	informer := factory.ForResource(gvr).Informer()
-	informer.AddEventHandler(cache.ResourceEventHandlerFuncs{
+	if _, err := informer.AddEventHandler(cache.ResourceEventHandlerFuncs{
 		AddFunc: func(obj interface{}) {
 			newResource, ok := obj.(*unstructured.Unstructured)
 			if !ok || newResource.GetName() != remoteName {
@@ -105,8 +105,13 @@ func (w *remoteResourceWatcher) Start(
 			case <-cancelCtx.Done():
 			}
 		},
-	})
+	}); err != nil {
+		w.active.CompareAndDelete(watchKey, cancel)
+		cancel()
+		return fmt.Errorf("register remote resource event handler: %w", err)
+	}
 	go informer.Run(cancelCtx.Done())
+	return nil
 }
 
 // Has checks if the watcher is currently active for the specified resource.

@@ -24,6 +24,7 @@ import (
 	ewbiv1alpha1 "github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/api/operator/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
@@ -131,13 +132,19 @@ func ApplyRemoteResource(
 			return err
 		}
 	}
-	if err := remoteClient.Patch(ctx, remoteObj, client.Apply, client.ForceOwnership, client.FieldOwner(fieldOwner)); err != nil {
+	applyObject, err := runtime.DefaultUnstructuredConverter.ToUnstructured(remoteObj)
+	if err != nil {
+		return fmt.Errorf("convert remote resource to apply configuration: %w", err)
+	}
+	if err := remoteClient.Apply(ctx, client.ApplyConfigurationFromUnstructured(&unstructured.Unstructured{Object: applyObject}), client.ForceOwnership, client.FieldOwner(fieldOwner)); err != nil {
 		log.Error(err, "Could not apply remote resource", "kind", logPrefix, "name", localName, "namespace", localNamespace)
 		return err
 	}
 	remoteName := remoteObj.GetName()
 	if isNewResource || !watcher.Has(remoteNamespace, remoteName, localName, plural) {
-		watcher.Start(ctx, dynClient, remoteNamespace, remoteName, localName, localNamespace, group, version, plural)
+		if err := watcher.Start(ctx, dynClient, remoteNamespace, remoteName, localName, localNamespace, group, version, plural); err != nil {
+			return fmt.Errorf("start remote resource watcher: %w", err)
+		}
 	}
 	return nil
 }
@@ -263,10 +270,12 @@ func StartRemoteFederationAgreementWatcher(
 			"name", agreement.Name, "namespace", agreement.Namespace)
 		return err
 	}
-	federationAgreementWatcher.Start(
+	if err := federationAgreementWatcher.Start(
 		ctx, dynClient, options.Namespace, remoteName, agreement.Name, agreement.Namespace,
 		ewbiv1alpha1.GroupVersion.Group, ewbiv1alpha1.GroupVersion.Version, federationAgreementResource,
-	)
+	); err != nil {
+		return fmt.Errorf("start remote FederationAgreement watcher: %w", err)
+	}
 	return nil
 }
 

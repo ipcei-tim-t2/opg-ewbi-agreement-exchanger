@@ -396,7 +396,7 @@ func reconcilePreAgreementContextExpiry(discovery *policyv1alpha1.ResourceDiscov
 
 	// Apply the one-time automatic renewal by extending expiry from its scheduled date.
 	if !renewalDate.IsZero() && !now.Before(renewalDate.Time) {
-		*expiryDate = metav1.NewTime(renewalDate.Time.Add(preAgreementContextLifetime))
+		*expiryDate = metav1.NewTime(renewalDate.Add(preAgreementContextLifetime))
 		*renewalDate = metav1.Time{}
 	}
 
