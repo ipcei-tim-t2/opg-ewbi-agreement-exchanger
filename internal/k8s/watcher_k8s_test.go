@@ -43,6 +43,18 @@ func TestRemoteResourceWatcherEmitsOnlyOnStatusChanges(t *testing.T) {
 		gvr.Group, gvr.Version, gvr.Resource)
 	defer watcher.Stop(remoteNamespace, remoteName, localName, gvr.Resource)
 
+	select {
+	case event := <-watcher.Events():
+		if got := event.Object.GetName(); got != localName {
+			t.Errorf("initial event name = %q, want %q", got, localName)
+		}
+		if got := event.Object.GetNamespace(); got != localNamespace {
+			t.Errorf("initial event namespace = %q, want %q", got, localNamespace)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for initial watcher event")
+	}
+
 	waitForDynamicWatch(t, dynClient, gvr)
 
 	resourceClient := dynClient.Resource(gvr).Namespace(remoteNamespace)
@@ -74,6 +86,23 @@ func TestRemoteResourceWatcherEmitsOnlyOnStatusChanges(t *testing.T) {
 	case <-watcher.Events():
 		t.Fatal("unexpected event for spec-only change")
 	case <-time.After(100 * time.Millisecond):
+	}
+
+	if !watcher.Stop(remoteNamespace, remoteName, localName, gvr.Resource) {
+		t.Fatal("expected active watcher to stop")
+	}
+	if watcher.Has(remoteNamespace, remoteName, localName, gvr.Resource) {
+		t.Fatal("watcher remains active after stop")
+	}
+	watcher.Start(ctx, dynClient, remoteNamespace, remoteName, localName, localNamespace,
+		gvr.Group, gvr.Version, gvr.Resource)
+	select {
+	case event := <-watcher.Events():
+		if got := event.Object.GetName(); got != localName {
+			t.Errorf("restarted event name = %q, want %q", got, localName)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for event after watcher restart")
 	}
 }
 

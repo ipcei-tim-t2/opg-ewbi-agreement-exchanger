@@ -222,6 +222,54 @@ func AddRemoteAnnotation(
 	return nil
 }
 
+// StopRemoteFederationAgreementWatcher stops the watcher for a guest FederationAgreement.
+func StopRemoteFederationAgreementWatcher(
+	options *ewbiv1alpha1.K8sOptions,
+	agreement *ewbiv1alpha1.FederationAgreement,
+) (bool, error) {
+	if options == nil || options.Namespace == "" {
+		return false, errors.New("k8sOptions.namespace is required")
+	}
+	remoteName := agreement.Labels[ewbiv1alpha1.FederationAgreementIdLabel]
+	if remoteName == "" {
+		return false, fmt.Errorf("FederationAgreement %q has no remote resource ID label", agreement.Name)
+	}
+	return federationAgreementWatcher.Stop(
+		options.Namespace, remoteName, agreement.Name, federationAgreementResource,
+	), nil
+}
+
+// StartRemoteFederationAgreementWatcher starts the watcher for a guest FederationAgreement.
+func StartRemoteFederationAgreementWatcher(
+	ctx context.Context,
+	localClient client.Client,
+	scheme *runtime.Scheme,
+	options *ewbiv1alpha1.K8sOptions,
+	agreement *ewbiv1alpha1.FederationAgreement,
+) error {
+	if options == nil || options.Namespace == "" {
+		return errors.New("k8sOptions.namespace is required")
+	}
+	remoteName := agreement.Labels[ewbiv1alpha1.FederationAgreementIdLabel]
+	if remoteName == "" {
+		return fmt.Errorf("FederationAgreement %q has no remote resource ID label", agreement.Name)
+	}
+	if federationAgreementWatcher.Has(options.Namespace, remoteName, agreement.Name, federationAgreementResource) {
+		return nil
+	}
+	_, dynClient, err := buildHostClient(ctx, options, agreement.Namespace, localClient, scheme)
+	if err != nil {
+		ctrl.Log.Error(err, "Could not build remote client to restart FederationAgreement watcher",
+			"name", agreement.Name, "namespace", agreement.Namespace)
+		return err
+	}
+	federationAgreementWatcher.Start(
+		ctx, dynClient, options.Namespace, remoteName, agreement.Name, agreement.Namespace,
+		ewbiv1alpha1.GroupVersion.Group, ewbiv1alpha1.GroupVersion.Version, federationAgreementResource,
+	)
+	return nil
+}
+
 // DeleteRemoteResource removes the specified remote object from the host cluster using the provided K8sOptions and stops its watcher.
 func DeleteRemoteResource(
 	ctx context.Context,

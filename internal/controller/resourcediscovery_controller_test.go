@@ -459,6 +459,92 @@ func TestHostManualRenewalReactivatesLockedContextWithoutChangingID(t *testing.T
 	}
 }
 
+func TestLockedGuestResourceDiscoveryMarksAgreementWatcherStopped(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := policyv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	discovery := &policyv1alpha1.ResourceDiscovery{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "guest-discovery",
+			Namespace: "guest",
+			Annotations: map[string]string{
+				policyv1alpha1.ResourceDiscoveryWatcherAnnotation: "not-stopped",
+			},
+		},
+		Spec: policyv1alpha1.ResourceDiscoverySpec{
+			FederationData: &policyv1alpha1.FederationData{
+				RelationType: policyv1alpha1.ResourceDiscoveryRelationGuest,
+				K8sOptions:   &policyv1alpha1.K8sOptions{Namespace: "host"},
+			},
+		},
+		Status: policyv1alpha1.ResourceDiscoveryStatus{
+			State:                 policyv1alpha1.ResourceDiscoveryStateLocked,
+			PreAgreementContextId: "context-a",
+		},
+	}
+	agreement := &policyv1alpha1.FederationAgreement{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "guest-agreement",
+			Namespace: "guest",
+			Labels: map[string]string{
+				policyv1alpha1.FederationAgreementIdLabel: "remote-agreement",
+			},
+		},
+		Spec: policyv1alpha1.FederationAgreementSpec{
+			RelationType:          policyv1alpha1.FederationAgreementRelationGuest,
+			PreAgreementContextId: "context-a",
+		},
+	}
+	k8sClient := fake.NewClientBuilder().
+		WithScheme(scheme).
+		WithObjects(agreement).
+		Build()
+	reconciler := &ResourceDiscoveryReconciler{Client: k8sClient, Scheme: scheme}
+
+	if err := reconciler.syncFederationAgreementWatcher(context.Background(), discovery); err != nil {
+		t.Fatalf("sync FederationAgreement watcher: %v", err)
+	}
+	if got := discovery.Annotations[policyv1alpha1.ResourceDiscoveryWatcherAnnotation]; got != "stopped" {
+		t.Fatalf("watcher annotation = %q, want stopped", got)
+	}
+}
+
+func TestAvailableGuestResourceDiscoveryRestartsWatcherAndResetsAnnotation(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := policyv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	discovery := &policyv1alpha1.ResourceDiscovery{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "guest-discovery",
+			Namespace: "guest",
+			Annotations: map[string]string{
+				policyv1alpha1.ResourceDiscoveryWatcherAnnotation: "stopped",
+			},
+		},
+		Spec: policyv1alpha1.ResourceDiscoverySpec{
+			FederationData: &policyv1alpha1.FederationData{
+				RelationType: policyv1alpha1.ResourceDiscoveryRelationGuest,
+				K8sOptions:   &policyv1alpha1.K8sOptions{Namespace: "host"},
+			},
+		},
+		Status: policyv1alpha1.ResourceDiscoveryStatus{
+			State:                 policyv1alpha1.ResourceDiscoveryStateAvailable,
+			PreAgreementContextId: "context-a",
+		},
+	}
+	k8sClient := fake.NewClientBuilder().WithScheme(scheme).Build()
+	reconciler := &ResourceDiscoveryReconciler{Client: k8sClient, Scheme: scheme}
+
+	if err := reconciler.syncFederationAgreementWatcher(context.Background(), discovery); err != nil {
+		t.Fatalf("sync FederationAgreement watcher: %v", err)
+	}
+	if got := discovery.Annotations[policyv1alpha1.ResourceDiscoveryWatcherAnnotation]; got != "not-stopped" {
+		t.Fatalf("watcher annotation = %q, want not-stopped after restart", got)
+	}
+}
+
 func TestReconcilePreAgreementContextExpiryReturnsFalseWithoutInitialDate(t *testing.T) {
 	discovery := &policyv1alpha1.ResourceDiscovery{
 		Spec: policyv1alpha1.ResourceDiscoverySpec{

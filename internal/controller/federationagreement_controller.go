@@ -19,6 +19,7 @@ package controller
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 
 	"github.com/google/uuid"
@@ -199,6 +200,14 @@ func (r *FederationAgreementReconciler) Reconcile(ctx context.Context, req ctrl.
 		return ctrl.Result{}, nil
 	}
 
+	if err := ensureUniquePreAgreementContext(ctx, r.Client, &agreement); err != nil {
+		log.Error(err, ">>> [FederationAgreement] Another agreement already uses this pre-agreement context.",
+			"name", agreement.Name, "namespace", agreement.Namespace,
+			"preAgreementContextId", agreement.Spec.PreAgreementContextId)
+		agreement.Status.State = policyv1alpha1.FederationAgreementStateFailed
+		return ctrl.Result{}, err
+	}
+
 	discovery, err := getResourceDiscovery(ctx, r.Client,
 		policyv1alpha1.ResourceDiscoveryRelation(agreement.Spec.RelationType),
 		agreement.Spec.LatestVersionId, agreement.Spec.PreAgreementContextId, agreement.Namespace)
@@ -292,6 +301,24 @@ func (r *FederationAgreementReconciler) Reconcile(ctx context.Context, req ctrl.
 	}
 
 	return ctrl.Result{}, nil
+}
+
+func ensureUniquePreAgreementContext(ctx context.Context, c client.Client, agreement *policyv1alpha1.FederationAgreement) error {
+	var agreements policyv1alpha1.FederationAgreementList
+	if err := c.List(ctx, &agreements, client.InNamespace(agreement.Namespace)); err != nil {
+		return err
+	}
+	for i := range agreements.Items {
+		existing := &agreements.Items[i]
+		if existing.Name != agreement.Name &&
+			existing.Spec.PreAgreementContextId == agreement.Spec.PreAgreementContextId {
+			return fmt.Errorf(
+				"FederationAgreement %q in namespace %q already uses preAgreementContextId %q",
+				existing.Name, existing.Namespace, agreement.Spec.PreAgreementContextId,
+			)
+		}
+	}
+	return nil
 }
 
 func getResourceDiscovery(ctx context.Context, c client.Client, relation policyv1alpha1.ResourceDiscoveryRelation, latestVersionID, preAgreementContextID, namespace string) (*policyv1alpha1.ResourceDiscovery, error) {

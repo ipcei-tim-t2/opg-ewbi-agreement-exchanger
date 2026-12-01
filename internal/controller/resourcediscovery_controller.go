@@ -186,7 +186,14 @@ func (r *ResourceDiscoveryReconciler) Reconcile(ctx context.Context, req ctrl.Re
 	if controllerutil.AddFinalizer(&discovery, policyv1alpha1.ResourceDiscoveryFinalizer) {
 		log.Info(">>> [ResourceDiscovery] Added finalizer to ResourceDiscovery",
 			"name", discovery.Name, "namespace", discovery.Namespace)
+		if isGuest && !isRest {
+			discovery.Annotations[policyv1alpha1.ResourceDiscoveryWatcherAnnotation] = "not-stopped"
+		}
 		return ctrl.Result{}, nil
+	}
+
+	if isGuest && !isRest && discovery.Annotations[policyv1alpha1.ResourceDiscoveryWatcherAnnotation] == "" {
+		discovery.Annotations[policyv1alpha1.ResourceDiscoveryWatcherAnnotation] = "not-stopped"
 	}
 
 	// Handle new or existing ResourceDiscovery
@@ -281,10 +288,86 @@ func (r *ResourceDiscoveryReconciler) Reconcile(ctx context.Context, req ctrl.Re
 						discovery.Annotations[policyv1alpha1.ResourceDiscoveryRenewalAnnotation] = "not-required"
 					}
 				}
+				if !renewalRequested &&
+					(discovery.Status.State == policyv1alpha1.ResourceDiscoveryStateLocked ||
+						discovery.Status.State == policyv1alpha1.ResourceDiscoveryStateAvailable) {
+					if err := r.syncFederationAgreementWatcher(ctx, &discovery); err != nil {
+						log.Error(err, ">>> [ResourceDiscovery][K8s] Error coordinating FederationAgreement watcher.",
+							"name", discovery.Name, "namespace", discovery.Namespace,
+							"preAgreementContextId", discovery.Status.PreAgreementContextId)
+						return ctrl.Result{}, err
+					}
+				}
 			}
 		}
 	}
 	return ctrl.Result{}, nil
+}
+
+func (r *ResourceDiscoveryReconciler) syncFederationAgreementWatcher(ctx context.Context, discovery *policyv1alpha1.ResourceDiscovery) error {
+	if discovery.Status.PreAgreementContextId == "" {
+		return nil
+	}
+
+	switch discovery.Status.State {
+	case policyv1alpha1.ResourceDiscoveryStateLocked:
+		if discovery.Annotations[policyv1alpha1.ResourceDiscoveryWatcherAnnotation] != "not-stopped" {
+			return nil
+		}
+		if err := r.forEachGuestFederationAgreement(ctx, discovery, func(agreement *policyv1alpha1.FederationAgreement) error {
+			if _, err := k8s.StopRemoteFederationAgreementWatcher(
+				discovery.Spec.FederationData.K8sOptions, agreement,
+			); err != nil {
+				return err
+			}
+			ctrl.Log.Info("Stopped remote FederationAgreement watcher because its ResourceDiscovery is LOCKED.",
+				"name", agreement.Name, "namespace", agreement.Namespace)
+			return nil
+		}); err != nil {
+			return err
+		}
+		discovery.Annotations[policyv1alpha1.ResourceDiscoveryWatcherAnnotation] = "stopped"
+	case policyv1alpha1.ResourceDiscoveryStateAvailable:
+		if discovery.Annotations[policyv1alpha1.ResourceDiscoveryWatcherAnnotation] == "true" ||
+			discovery.Annotations[policyv1alpha1.ResourceDiscoveryWatcherAnnotation] == "stopped" {
+			if err := r.forEachGuestFederationAgreement(ctx, discovery, func(agreement *policyv1alpha1.FederationAgreement) error {
+				if err := k8s.StartRemoteFederationAgreementWatcher(
+					ctx, r.Client, r.Scheme, discovery.Spec.FederationData.K8sOptions, agreement,
+				); err != nil {
+					return err
+				}
+				ctrl.Log.Info("Restarted remote FederationAgreement watcher because its ResourceDiscovery is AVAILABLE.",
+					"name", agreement.Name, "namespace", agreement.Namespace)
+				return nil
+			}); err != nil {
+				return err
+			}
+			discovery.Annotations[policyv1alpha1.ResourceDiscoveryWatcherAnnotation] = "not-stopped"
+		}
+	}
+	return nil
+}
+
+func (r *ResourceDiscoveryReconciler) forEachGuestFederationAgreement(
+	ctx context.Context,
+	discovery *policyv1alpha1.ResourceDiscovery,
+	visit func(*policyv1alpha1.FederationAgreement) error,
+) error {
+	var agreements policyv1alpha1.FederationAgreementList
+	if err := r.List(ctx, &agreements, client.InNamespace(discovery.Namespace)); err != nil {
+		return err
+	}
+	for i := range agreements.Items {
+		agreement := &agreements.Items[i]
+		if agreement.Spec.RelationType != policyv1alpha1.FederationAgreementRelationGuest ||
+			agreement.Spec.PreAgreementContextId != discovery.Status.PreAgreementContextId {
+			continue
+		}
+		if err := visit(agreement); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // reconcilePreAgreementContextExpiry updates the context expiry schedule and returns the next requeue delay.
