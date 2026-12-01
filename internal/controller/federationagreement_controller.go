@@ -154,24 +154,25 @@ func (r *FederationAgreementReconciler) Reconcile(ctx context.Context, req ctrl.
 		agreement.Labels = make(map[string]string)
 	}
 
-	// Determine the role and transport, then find the ResourceDiscovery that owns the context.
+	// Determine the role and find the ResourceDiscovery that owns the context.
 	isGuest := IsGuestResource(policyv1alpha1.ResourceDiscoveryRelation(agreement.Spec.RelationType))
-	isRest := IsRestTechnology(policyv1alpha1.ResourceDiscoveryTechnology(agreement.Spec.TechnologyType))
-	extClient := r.getExternalClient(isRest)
 
 	// Handle deletion
 	if !agreement.GetDeletionTimestamp().IsZero() {
 		if isGuest {
 			discovery, err := getResourceDiscovery(ctx, r.Client,
 				policyv1alpha1.ResourceDiscoveryRelation(agreement.Spec.RelationType),
-				agreement.Spec.LatestVersionId, agreement.Namespace)
+				agreement.Spec.LatestVersionId, agreement.Spec.PreAgreementContextId, agreement.Namespace)
 			if err != nil {
 				log.Error(err, ">>> [FederationAgreement] Should always have a parent ResourceDiscovery.",
 					"name", agreement.Name, "namespace", agreement.Namespace,
 					"relationType", agreement.Spec.RelationType,
-					"latestVersionId", agreement.Spec.LatestVersionId)
+					"latestVersionId", agreement.Spec.LatestVersionId,
+					"preAgreementContextId", agreement.Spec.PreAgreementContextId)
 				return ctrl.Result{}, err
 			}
+			isRest := IsRestTechnology(discovery.Spec.FederationData.TechnologyType)
+			extClient := r.getExternalClient(isRest)
 			if extClient == nil {
 				err := errors.New("FederationAgreement client is not configured")
 				log.Error(err, ">>> [FederationAgreement] Cannot delete without an external client.",
@@ -200,14 +201,17 @@ func (r *FederationAgreementReconciler) Reconcile(ctx context.Context, req ctrl.
 
 	discovery, err := getResourceDiscovery(ctx, r.Client,
 		policyv1alpha1.ResourceDiscoveryRelation(agreement.Spec.RelationType),
-		agreement.Spec.LatestVersionId, agreement.Namespace)
+		agreement.Spec.LatestVersionId, agreement.Spec.PreAgreementContextId, agreement.Namespace)
 	if err != nil {
 		log.Error(err, ">>> [FederationAgreement] Should always have a parent ResourceDiscovery.",
 			"name", agreement.Name, "namespace", agreement.Namespace,
 			"relationType", agreement.Spec.RelationType,
-			"latestVersionId", agreement.Spec.LatestVersionId)
+			"latestVersionId", agreement.Spec.LatestVersionId,
+			"preAgreementContextId", agreement.Spec.PreAgreementContextId)
 		return ctrl.Result{}, err
 	}
+	isRest := IsRestTechnology(discovery.Spec.FederationData.TechnologyType)
+	extClient := r.getExternalClient(isRest)
 	// Pause operations until the parent ResourceDiscovery is available.
 	if !checkResourceDiscoveryState(discovery, agreement.Name, agreement.Namespace) {
 		return ctrl.Result{}, nil
@@ -257,7 +261,8 @@ func (r *FederationAgreementReconciler) Reconcile(ctx context.Context, req ctrl.
 		if extClient == nil {
 			err := errors.New("FederationAgreement client is not configured for the selected technologyType")
 			log.Error(err, ">>> [FederationAgreement] Cannot synchronize without an external client.",
-				"name", agreement.Name, "namespace", agreement.Namespace, "technologyType", agreement.Spec.TechnologyType)
+				"name", agreement.Name, "namespace", agreement.Namespace,
+				"technologyType", discovery.Spec.FederationData.TechnologyType)
 			return ctrl.Result{}, err
 		}
 		if isNewAgreement {
@@ -289,7 +294,7 @@ func (r *FederationAgreementReconciler) Reconcile(ctx context.Context, req ctrl.
 	return ctrl.Result{}, nil
 }
 
-func getResourceDiscovery(ctx context.Context, c client.Client, relation policyv1alpha1.ResourceDiscoveryRelation, latestVersionID, namespace string) (*policyv1alpha1.ResourceDiscovery, error) {
+func getResourceDiscovery(ctx context.Context, c client.Client, relation policyv1alpha1.ResourceDiscoveryRelation, latestVersionID, preAgreementContextID, namespace string) (*policyv1alpha1.ResourceDiscovery, error) {
 	var discoveries policyv1alpha1.ResourceDiscoveryList
 	if err := c.List(ctx, &discoveries, client.InNamespace(namespace)); err != nil {
 		return nil, err
@@ -298,11 +303,12 @@ func getResourceDiscovery(ctx context.Context, c client.Client, relation policyv
 		discovery := &discoveries.Items[i]
 		if discovery.Spec.FederationData != nil &&
 			discovery.Spec.FederationData.RelationType == relation &&
-			discovery.Status.LatestVersionId == latestVersionID {
+			discovery.Status.LatestVersionId == latestVersionID &&
+			discovery.Status.PreAgreementContextId == preAgreementContextID {
 			return discovery, nil
 		}
 	}
-	return nil, errors.New("no ResourceDiscovery found for the specified relationType and latestVersionId")
+	return nil, errors.New("no ResourceDiscovery found for the specified relationType, latestVersionId, and preAgreementContextId")
 }
 
 func checkResourceDiscoveryState(discovery *policyv1alpha1.ResourceDiscovery, name, namespace string) bool {

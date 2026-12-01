@@ -170,6 +170,58 @@ func GetRemoteResource(
 	return nil
 }
 
+// AddRemoteAnnotation updates a single annotation on the remote resource.
+func AddRemoteAnnotation(
+	ctx context.Context,
+	localClient client.Client,
+	scheme *runtime.Scheme,
+	options *ewbiv1alpha1.K8sOptions,
+	remoteObj client.Object,
+	localName string,
+	localNamespace string,
+	annotationKey string,
+	annotationValue string,
+	logPrefix string,
+) error {
+	if options == nil || options.Namespace == "" {
+		err := errors.New("k8sOptions.namespace is required")
+		ctrl.Log.Error(err, "Could not update remote resource annotation",
+			"kind", logPrefix, "name", localName, "namespace", localNamespace)
+		return err
+	}
+	remoteClient, _, err := buildHostClient(ctx, options, localNamespace, localClient, scheme)
+	if err != nil {
+		ctrl.Log.Error(err, "Could not build remote Kubernetes client for annotation update",
+			"kind", logPrefix, "name", localName, "namespace", localNamespace)
+		return err
+	}
+
+	remoteObj.SetNamespace(options.Namespace)
+	key := types.NamespacedName{Name: remoteObj.GetName(), Namespace: options.Namespace}
+	if err := remoteClient.Get(ctx, key, remoteObj); err != nil {
+		ctrl.Log.Error(err, "Could not get remote resource for annotation update",
+			"kind", logPrefix, "name", localName, "namespace", localNamespace)
+		return err
+	}
+	if remoteObj.GetAnnotations()[annotationKey] == annotationValue {
+		return nil
+	}
+
+	patchBase := remoteObj.DeepCopyObject().(client.Object)
+	annotations := remoteObj.GetAnnotations()
+	if annotations == nil {
+		annotations = make(map[string]string)
+	}
+	annotations[annotationKey] = annotationValue
+	remoteObj.SetAnnotations(annotations)
+	if err := remoteClient.Patch(ctx, remoteObj, client.MergeFrom(patchBase)); err != nil {
+		ctrl.Log.Error(err, "Could not patch remote resource annotation",
+			"kind", logPrefix, "name", localName, "namespace", localNamespace)
+		return err
+	}
+	return nil
+}
+
 // DeleteRemoteResource removes the specified remote object from the host cluster using the provided K8sOptions and stops its watcher.
 func DeleteRemoteResource(
 	ctx context.Context,

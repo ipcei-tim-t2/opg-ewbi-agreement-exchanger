@@ -10,6 +10,7 @@ spec:
   federationData:
     relationType: GUEST
     technologyType: K8S
+    initialDate: "2026-12-01T00:00:00Z"
     origOPFederationId: example-federation
     origOPCountryCode: IT
     k8sOptions:

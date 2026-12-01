@@ -59,6 +59,7 @@ var _ = Describe("FederationAgreement Controller", func() {
 						FederationData: &policyv1alpha1.FederationData{
 							RelationType:       policyv1alpha1.ResourceDiscoveryRelationHost,
 							TechnologyType:     policyv1alpha1.ResourceDiscoveryTechnologyK8s,
+							InitialDate:        metav1.Now(),
 							OrigOPFederationId: "test-federation",
 							OrigOPCountryCode:  "IT",
 							K8sOptions:         &policyv1alpha1.K8sOptions{Namespace: resourceNamespace},
@@ -67,8 +68,9 @@ var _ = Describe("FederationAgreement Controller", func() {
 				}
 				Expect(k8sClient.Create(ctx, discovery)).To(Succeed())
 				discovery.Status = policyv1alpha1.ResourceDiscoveryStatus{
-					LatestVersionId: "version-a",
-					State:           policyv1alpha1.ResourceDiscoveryStateAvailable,
+					LatestVersionId:       "version-a",
+					PreAgreementContextId: "context-a",
+					State:                 policyv1alpha1.ResourceDiscoveryStateAvailable,
 				}
 				Expect(k8sClient.Status().Update(ctx, discovery)).To(Succeed())
 
@@ -78,10 +80,9 @@ var _ = Describe("FederationAgreement Controller", func() {
 						Namespace: resourceNamespace,
 					},
 					Spec: policyv1alpha1.FederationAgreementSpec{
-						RelationType:    policyv1alpha1.FederationAgreementRelationHost,
-						TechnologyType:  policyv1alpha1.FederationAgreementTechnologyK8s,
-						LatestVersionId: "version-a",
-						K8sOptions:      &policyv1alpha1.K8sOptions{Namespace: resourceNamespace},
+						RelationType:          policyv1alpha1.FederationAgreementRelationHost,
+						LatestVersionId:       "version-a",
+						PreAgreementContextId: "context-a",
 					},
 				}
 				Expect(k8sClient.Create(ctx, resource)).To(Succeed())
@@ -98,13 +99,17 @@ var _ = Describe("FederationAgreement Controller", func() {
 			Expect(k8sClient.Delete(ctx, resource)).To(Succeed())
 		})
 		It("should successfully reconcile the resource", func() {
+			_, err := getResourceDiscovery(ctx, k8sClient,
+				policyv1alpha1.ResourceDiscoveryRelationHost, "version-a", "wrong-context", resourceNamespace)
+			Expect(err).To(HaveOccurred())
+
 			By("Reconciling the created resource")
 			controllerReconciler := &FederationAgreementReconciler{
 				Client: k8sClient,
 				Scheme: k8sClient.Scheme(),
 			}
 
-			_, err := controllerReconciler.Reconcile(ctx, reconcile.Request{
+			_, err = controllerReconciler.Reconcile(ctx, reconcile.Request{
 				NamespacedName: typeNamespacedName,
 			})
 			Expect(err).NotTo(HaveOccurred())
