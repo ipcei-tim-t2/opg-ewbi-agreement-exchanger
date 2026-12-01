@@ -39,8 +39,10 @@ func TestRemoteResourceWatcherEmitsOnlyOnStatusChanges(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	watcher := newRemoteResourceWatcher()
-	watcher.Start(ctx, dynClient, remoteNamespace, remoteName, localName, localNamespace,
-		gvr.Group, gvr.Version, gvr.Resource)
+	if err := watcher.Start(ctx, dynClient, remoteNamespace, remoteName, localName, localNamespace,
+		gvr.Group, gvr.Version, gvr.Resource); err != nil {
+		t.Fatalf("start watcher: %v", err)
+	}
 	defer watcher.Stop(remoteNamespace, remoteName, localName, gvr.Resource)
 
 	select {
@@ -94,8 +96,10 @@ func TestRemoteResourceWatcherEmitsOnlyOnStatusChanges(t *testing.T) {
 	if watcher.Has(remoteNamespace, remoteName, localName, gvr.Resource) {
 		t.Fatal("watcher remains active after stop")
 	}
-	watcher.Start(ctx, dynClient, remoteNamespace, remoteName, localName, localNamespace,
-		gvr.Group, gvr.Version, gvr.Resource)
+	if err := watcher.Start(ctx, dynClient, remoteNamespace, remoteName, localName, localNamespace,
+		gvr.Group, gvr.Version, gvr.Resource); err != nil {
+		t.Fatalf("restart watcher: %v", err)
+	}
 	select {
 	case event := <-watcher.Events():
 		if got := event.Object.GetName(); got != localName {

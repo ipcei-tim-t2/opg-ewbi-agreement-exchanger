@@ -10,7 +10,8 @@ spec:
   relationType: GUEST
   latestVersionId: policy-v1
   # Copy this value from the associated ResourceDiscovery status.
-  preAgreementContextId: <PRE-AGREEMENT-CONTEXT-ID>
+  preAgreementContextId: c1ef6768-87ef-5085-a3e1-588915602269
+  #preAgreementContextId: <PRE-AGREEMENT-CONTEXT-ID>
 
 # The status section is commented to be applicable on a test cluster.
 # status:

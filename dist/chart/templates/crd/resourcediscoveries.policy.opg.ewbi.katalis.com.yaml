@@ -148,15 +148,15 @@ spec:
                   latest available version.
                 minLength: 1
                 type: string
-              preAgreementContextId:
-                description: PreAgreementContextId identifies the pre-agreement context
-                  provided by the host.
-                minLength: 1
-                type: string
               preAgreementContextExpiryDate:
                 description: PreAgreementContextExpiryDate is the current expiry date
                   of the pre-agreement context.
                 format: date-time
+                type: string
+              preAgreementContextId:
+                description: PreAgreementContextId identifies the pre-agreement context
+                  provided by the host.
+                minLength: 1
                 type: string
               preAgreementContextRenewalDate:
                 description: PreAgreementContextRenewalDate is the one-time automatic

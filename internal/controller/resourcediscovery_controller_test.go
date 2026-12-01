@@ -282,8 +282,8 @@ func TestReconcilePreAgreementContextExpiry(t *testing.T) {
 		},
 	}
 
-	initialRenewal := metav1.NewTime(initialDate.Time.Add(7*24*time.Hour - time.Hour))
-	initialExpiry := metav1.NewTime(initialDate.Time.Add(7 * 24 * time.Hour))
+	initialRenewal := metav1.NewTime(initialDate.Add(7*24*time.Hour - time.Hour))
+	initialExpiry := metav1.NewTime(initialDate.Add(7 * 24 * time.Hour))
 	requeueAfter, ok := reconcilePreAgreementContextExpiry(discovery, initialDate.Time)
 	if !ok {
 		t.Fatal("initializing expiry returned false")
@@ -298,12 +298,12 @@ func TestReconcilePreAgreementContextExpiry(t *testing.T) {
 		t.Fatalf("requeue after = %s, want %s", requeueAfter, want)
 	}
 
-	renewalTime := initialRenewal.Time.Add(time.Second)
+	renewalTime := initialRenewal.Add(time.Second)
 	requeueAfter, ok = reconcilePreAgreementContextExpiry(discovery, renewalTime)
 	if !ok {
 		t.Fatal("applying automatic renewal returned false")
 	}
-	renewedExpiry := metav1.NewTime(initialRenewal.Time.Add(7 * 24 * time.Hour))
+	renewedExpiry := metav1.NewTime(initialRenewal.Add(7 * 24 * time.Hour))
 	if !discovery.Status.PreAgreementContextExpiryDate.Equal(&renewedExpiry) {
 		t.Fatalf("renewed expiry = %s, want %s", discovery.Status.PreAgreementContextExpiryDate, renewedExpiry)
 	}
@@ -314,7 +314,7 @@ func TestReconcilePreAgreementContextExpiry(t *testing.T) {
 		t.Fatalf("requeue after renewal = %s, want %s", requeueAfter, want)
 	}
 
-	requeueAfter, ok = reconcilePreAgreementContextExpiry(discovery, renewedExpiry.Time.Add(time.Second))
+	requeueAfter, ok = reconcilePreAgreementContextExpiry(discovery, renewedExpiry.Add(time.Second))
 	if !ok {
 		t.Fatal("locking expired context returned false")
 	}
