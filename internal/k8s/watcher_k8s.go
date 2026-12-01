@@ -67,6 +67,23 @@ func (w *remoteResourceWatcher) Start(
 	factory := dynamicinformer.NewFilteredDynamicSharedInformerFactory(dynClient, 0, namespace, nil)
 	informer := factory.ForResource(gvr).Informer()
 	informer.AddEventHandler(cache.ResourceEventHandlerFuncs{
+		AddFunc: func(obj interface{}) {
+			newResource, ok := obj.(*unstructured.Unstructured)
+			if !ok || newResource.GetName() != remoteName {
+				return
+			}
+			select {
+			case w.events <- event.GenericEvent{Object: &unstructured.Unstructured{
+				Object: map[string]interface{}{
+					"metadata": map[string]interface{}{
+						"name":      localName,
+						"namespace": localNamespace,
+					},
+				},
+			}}:
+			case <-cancelCtx.Done():
+			}
+		},
 		UpdateFunc: func(oldObj, newObj interface{}) {
 			oldResource, okOld := oldObj.(*unstructured.Unstructured)
 			newResource, okNew := newObj.(*unstructured.Unstructured)

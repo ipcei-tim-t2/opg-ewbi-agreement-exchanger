@@ -18,12 +18,15 @@ package controller
 
 import (
 	"context"
+	"testing"
 
 	"github.com/google/uuid"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -136,3 +139,72 @@ var _ = Describe("FederationAgreement Controller", func() {
 		})
 	})
 })
+
+func TestFederationAgreementRejectsDuplicateContextForHostAndGuest(t *testing.T) {
+	tests := []struct {
+		name         string
+		relation     policyv1alpha1.FederationAgreementRelation
+		existingRole policyv1alpha1.FederationAgreementRelation
+	}{
+		{
+			name:         "host",
+			relation:     policyv1alpha1.FederationAgreementRelationHost,
+			existingRole: policyv1alpha1.FederationAgreementRelationGuest,
+		},
+		{
+			name:         "guest",
+			relation:     policyv1alpha1.FederationAgreementRelationGuest,
+			existingRole: policyv1alpha1.FederationAgreementRelationHost,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			scheme := runtime.NewScheme()
+			if err := policyv1alpha1.AddToScheme(scheme); err != nil {
+				t.Fatal(err)
+			}
+
+			agreement := &policyv1alpha1.FederationAgreement{
+				ObjectMeta: metav1.ObjectMeta{Name: "new-agreement", Namespace: "default"},
+				Spec: policyv1alpha1.FederationAgreementSpec{
+					RelationType:          tt.relation,
+					LatestVersionId:       "version-a",
+					PreAgreementContextId: "context-a",
+				},
+			}
+			existing := &policyv1alpha1.FederationAgreement{
+				ObjectMeta: metav1.ObjectMeta{Name: "existing-agreement", Namespace: "default"},
+				Spec: policyv1alpha1.FederationAgreementSpec{
+					RelationType:          tt.existingRole,
+					LatestVersionId:       "version-a",
+					PreAgreementContextId: "context-a",
+				},
+			}
+			k8sClient := fake.NewClientBuilder().
+				WithScheme(scheme).
+				WithStatusSubresource(&policyv1alpha1.FederationAgreement{}).
+				WithObjects(agreement, existing).
+				Build()
+			reconciler := &FederationAgreementReconciler{Client: k8sClient, Scheme: scheme}
+			request := reconcile.Request{NamespacedName: types.NamespacedName{
+				Name: agreement.Name, Namespace: agreement.Namespace,
+			}}
+
+			if _, err := reconciler.Reconcile(context.Background(), request); err != nil {
+				t.Fatalf("reconcile to add finalizer: %v", err)
+			}
+			if _, err := reconciler.Reconcile(context.Background(), request); err == nil {
+				t.Fatal("expected duplicate context ID to stop reconciliation")
+			}
+
+			got := &policyv1alpha1.FederationAgreement{}
+			if err := k8sClient.Get(context.Background(), request.NamespacedName, got); err != nil {
+				t.Fatalf("get FederationAgreement: %v", err)
+			}
+			if got.Status.State != policyv1alpha1.FederationAgreementStateFailed {
+				t.Fatalf("state = %q, want %q", got.Status.State, policyv1alpha1.FederationAgreementStateFailed)
+			}
+		})
+	}
+}
