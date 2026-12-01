@@ -19,9 +19,12 @@ package controller
 import (
 	"context"
 	"reflect"
+	"strconv"
+	"time"
 
 	"github.com/google/uuid"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -33,10 +36,19 @@ import (
 	"github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/internal/k8s"
 )
 
+const (
+	// preAgreementContextLifetime defines the duration for which a pre-agreement context remains valid before it expires.
+	preAgreementContextLifetime = 7 * 24 * time.Hour
+	// The renewal lead time is set to one hour before the expiry date.
+	preAgreementContextRenewalLead = time.Hour
+)
+
 // ExternalResourceDiscoveryClient abstracts the REST and remote-Kubernetes operations for a ResourceDiscovery.
 type ExternalResourceDiscoveryClient interface {
 	// CreateResourceDiscovery creates or applies the HOST copy for a guest resource.
 	CreateResourceDiscovery(context.Context, *policyv1alpha1.ResourceDiscovery) error
+	// RenewResourceDiscovery sends the guest's manual renewal request to the HOST copy.
+	RenewResourceDiscovery(context.Context, *policyv1alpha1.ResourceDiscovery) error
 	// DeleteResourceDiscovery removes the HOST copy created for a guest resource.
 	DeleteResourceDiscovery(context.Context, *policyv1alpha1.ResourceDiscovery) error
 	// UpdateResourceDiscoveryStatus synchronizes status from the selected transport.
@@ -181,6 +193,14 @@ func (r *ResourceDiscoveryReconciler) Reconcile(ctx context.Context, req ctrl.Re
 	isNewDiscovery := discovery.Status.State == ""
 	if !isGuest {
 		// Host ResourceDiscovery handling
+		if discovery.Status.PreAgreementContextId == "" {
+			// Generate a unique PreAgreementContextId based on the federation data.
+			discovery.Status.PreAgreementContextId = uuid.NewSHA1(uuid.Nil, []byte(
+				federationData.OrigOPFederationId+
+					strconv.FormatInt(federationData.InitialDate.UnixMilli(), 10)+
+					federationData.OrigOPCountryCode,
+			)).String()
+		}
 		if isNewDiscovery {
 			discovery.Labels[policyv1alpha1.ResourceDiscoveryIdLabel] = "discovery-" +
 				uuid.NewSHA1(uuid.Nil, []byte(federationData.OrigOPFederationId+federationData.OrigOPCountryCode)).String()
@@ -198,7 +218,29 @@ func (r *ResourceDiscoveryReconciler) Reconcile(ctx context.Context, req ctrl.Re
 				log.Info(">>> [ResourceDiscovery][K8s] Resource updated through the remote watcher.", "name", discovery.Name, "namespace", discovery.Namespace)
 			}
 		}
-		return ctrl.Result{}, nil
+		requeueAfter, ok := reconcilePreAgreementContextExpiry(&discovery, time.Now())
+		if !ok {
+			return ctrl.Result{}, nil
+		}
+		if discovery.Annotations[policyv1alpha1.ResourceDiscoveryRenewalAnnotation] == "required" {
+			if discovery.Status.State == policyv1alpha1.ResourceDiscoveryStateLocked {
+				now := time.Now()
+				discovery.Status.State = policyv1alpha1.ResourceDiscoveryStateAvailable
+				discovery.Status.PreAgreementContextExpiryDate = metav1.NewTime(now.Add(preAgreementContextLifetime))
+				discovery.Status.PreAgreementContextRenewalDate = metav1.NewTime(now.Add(preAgreementContextLifetime - preAgreementContextRenewalLead))
+				requeueAfter, ok = reconcilePreAgreementContextExpiry(&discovery, now)
+				if !ok {
+					return ctrl.Result{}, nil
+				}
+				log.Info(">>> [ResourceDiscovery] Accepted manual renewal and reactivated the context.",
+					"name", discovery.Name, "namespace", discovery.Namespace)
+			} else {
+				log.Info(">>> [ResourceDiscovery] Cleared manual renewal request because the context is not locked.",
+					"name", discovery.Name, "namespace", discovery.Namespace)
+			}
+			discovery.Annotations[policyv1alpha1.ResourceDiscoveryRenewalAnnotation] = "not-required"
+		}
+		return ctrl.Result{RequeueAfter: requeueAfter}, nil
 	} else {
 		// Guest ResourceDiscovery handling
 		if isNewDiscovery {
@@ -216,16 +258,82 @@ func (r *ResourceDiscoveryReconciler) Reconcile(ctx context.Context, req ctrl.Re
 			if isRest {
 				log.Info(">>> [ResourceDiscovery][REST] Received updates via CALLBACK OPERATION with OPG EWBI API.", "name", discovery.Name, "namespace", discovery.Namespace)
 			} else {
+				renewalRequested := false
+				if discovery.Status.State == policyv1alpha1.ResourceDiscoveryStateLocked &&
+					discovery.Annotations[policyv1alpha1.ResourceDiscoveryRenewalAnnotation] == "required" {
+					if err := extClient.RenewResourceDiscovery(ctx, &discovery); err != nil {
+						log.Error(err, ">>> [ResourceDiscovery][K8s] Error sending the manual renewal request.",
+							"name", discovery.Name, "namespace", discovery.Namespace)
+						return ctrl.Result{}, err
+					}
+					discovery.Status.State = policyv1alpha1.ResourceDiscoveryStateNotAvailable
+					renewalRequested = true
+				}
+
 				// K8s guests read status from the HOST copy; later changes arrive through the remote watch.
-				log.Info(">>> [ResourceDiscovery][K8s] Syncing status from HOST ResourceDiscovery.", "name", discovery.Name, "namespace", discovery.Namespace)
-				if err := extClient.UpdateResourceDiscoveryStatus(ctx, &discovery); err != nil {
-					log.Error(err, ">>> [ResourceDiscovery][K8s] Error syncing status.", "name", discovery.Name, "namespace", discovery.Namespace)
-					return ctrl.Result{}, err
+				if !renewalRequested {
+					log.Info(">>> [ResourceDiscovery][K8s] Syncing status from HOST ResourceDiscovery.", "name", discovery.Name, "namespace", discovery.Namespace)
+					if err := extClient.UpdateResourceDiscoveryStatus(ctx, &discovery); err != nil {
+						log.Error(err, ">>> [ResourceDiscovery][K8s] Error syncing status.", "name", discovery.Name, "namespace", discovery.Namespace)
+						return ctrl.Result{}, err
+					}
+					if discovery.Status.State == policyv1alpha1.ResourceDiscoveryStateAvailable {
+						discovery.Annotations[policyv1alpha1.ResourceDiscoveryRenewalAnnotation] = "not-required"
+					}
 				}
 			}
 		}
 	}
 	return ctrl.Result{}, nil
+}
+
+// reconcilePreAgreementContextExpiry updates the context expiry schedule and returns the next requeue delay.
+func reconcilePreAgreementContextExpiry(discovery *policyv1alpha1.ResourceDiscovery, now time.Time) (time.Duration, bool) {
+	// Require InitialDate as the reference for expiry and renewal calculations.
+	if discovery.Spec.FederationData.InitialDate.IsZero() {
+		ctrl.Log.Info("Cannot manage pre-agreement context expiry",
+			"reason", "federationData.initialDate is required",
+			"name", discovery.Name, "namespace", discovery.Namespace)
+		return 0, false
+	}
+
+	// A locked context has no further expiry work to schedule.
+	if discovery.Status.State == policyv1alpha1.ResourceDiscoveryStateLocked {
+		return 0, true
+	}
+
+	// Initialize the seven-day expiry and the renewal one hour before it.
+	expiryDate := &discovery.Status.PreAgreementContextExpiryDate
+	renewalDate := &discovery.Status.PreAgreementContextRenewalDate
+	if expiryDate.IsZero() && renewalDate.IsZero() {
+		initialDate := discovery.Spec.FederationData.InitialDate.Time
+		*expiryDate = metav1.NewTime(initialDate.Add(preAgreementContextLifetime))
+		*renewalDate = metav1.NewTime(initialDate.Add(preAgreementContextLifetime - preAgreementContextRenewalLead))
+	}
+
+	// Apply the one-time automatic renewal by extending expiry from its scheduled date.
+	if !renewalDate.IsZero() && !now.Before(renewalDate.Time) {
+		*expiryDate = metav1.NewTime(renewalDate.Time.Add(preAgreementContextLifetime))
+		*renewalDate = metav1.Time{}
+	}
+
+	// Lock the context after its final expiry and clear the expired date.
+	if !expiryDate.IsZero() && !now.Before(expiryDate.Time) {
+		discovery.Status.State = policyv1alpha1.ResourceDiscoveryStateLocked
+		*expiryDate = metav1.Time{}
+		return 0, true
+	}
+
+	// Schedule reconciliation for whichever date occurs first.
+	nextDate := expiryDate
+	if !renewalDate.IsZero() && (nextDate.IsZero() || renewalDate.Before(nextDate)) {
+		nextDate = renewalDate
+	}
+	if nextDate.IsZero() {
+		return 0, true
+	}
+
+	return nextDate.Sub(now) + time.Second, true
 }
 
 // SetupWithManager sets up the controller with the Manager.

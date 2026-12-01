@@ -53,6 +53,11 @@ spec:
             properties:
               federationData:
                 properties:
+                  initialDate:
+                    description: InitialDate is the date and time the pre-agreement
+                      context was initiated.
+                    format: date-time
+                    type: string
                   k8sOptions:
                     description: K8sOptions contains the Kubernetes connection details
                       used to reach the host cluster.
@@ -103,6 +108,7 @@ spec:
                     - REST
                     type: string
                 required:
+                - initialDate
                 - relationType
                 - technologyType
                 type: object
@@ -141,6 +147,21 @@ spec:
                 description: LatestVersionId is the host-provided identifier of the
                   latest available version.
                 minLength: 1
+                type: string
+              preAgreementContextId:
+                description: PreAgreementContextId identifies the pre-agreement context
+                  provided by the host.
+                minLength: 1
+                type: string
+              preAgreementContextExpiryDate:
+                description: PreAgreementContextExpiryDate is the current expiry date
+                  of the pre-agreement context.
+                format: date-time
+                type: string
+              preAgreementContextRenewalDate:
+                description: PreAgreementContextRenewalDate is the one-time automatic
+                  renewal date.
+                format: date-time
                 type: string
               regions:
                 default: []

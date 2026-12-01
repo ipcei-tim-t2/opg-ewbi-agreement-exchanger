@@ -48,6 +48,7 @@ func (r *ResourceDiscoveryReconciler) CreateResourceDiscovery(ctx context.Contex
 			FederationData: &ewbiv1alpha1.FederationData{
 				RelationType:       ewbiv1alpha1.ResourceDiscoveryRelationHost,
 				TechnologyType:     ewbiv1alpha1.ResourceDiscoveryTechnologyK8s,
+				InitialDate:        federationData.InitialDate,
 				OrigOPFederationId: federationData.OrigOPFederationId,
 				OrigOPCountryCode:  federationData.OrigOPCountryCode,
 				K8sOptions:         &ewbiv1alpha1.K8sOptions{Namespace: options.Namespace},
@@ -60,6 +61,20 @@ func (r *ResourceDiscoveryReconciler) CreateResourceDiscovery(ctx context.Contex
 		discovery.Name, discovery.Namespace,
 		ewbiv1alpha1.GroupVersion.Group, ewbiv1alpha1.GroupVersion.Version,
 		"resourcediscoveries", "resourcediscovery-controller", "[ResourceDiscovery][K8s]",
+	)
+}
+
+// RenewResourceDiscovery requests manual renewal on the host copy.
+func (r *ResourceDiscoveryReconciler) RenewResourceDiscovery(ctx context.Context, discovery *ewbiv1alpha1.ResourceDiscovery) error {
+	remoteDiscovery := &ewbiv1alpha1.ResourceDiscovery{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: discovery.Labels[ewbiv1alpha1.ResourceDiscoveryIdLabel],
+		},
+	}
+	return AddRemoteAnnotation(
+		ctx, r.Client, r.Scheme, discovery.Spec.FederationData.K8sOptions,
+		remoteDiscovery, discovery.Name, discovery.Namespace,
+		ewbiv1alpha1.ResourceDiscoveryRenewalAnnotation, "required", "[ResourceDiscovery][K8s]",
 	)
 }
 

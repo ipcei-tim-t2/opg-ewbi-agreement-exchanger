@@ -22,7 +22,6 @@ import (
 )
 
 type FederationAgreementRelation string
-type FederationAgreementTechnology string
 type FederationAgreementState string
 
 const (
@@ -32,11 +31,9 @@ const (
 	// labels
 	FederationAgreementIdLabel = "opg.ewbi.katalis.com/id"
 
-	// relations and technologies
-	FederationAgreementRelationHost   FederationAgreementRelation   = "HOST"
-	FederationAgreementRelationGuest  FederationAgreementRelation   = "GUEST"
-	FederationAgreementTechnologyK8s  FederationAgreementTechnology = "K8S"
-	FederationAgreementTechnologyRest FederationAgreementTechnology = "REST"
+	// relations
+	FederationAgreementRelationHost  FederationAgreementRelation = "HOST"
+	FederationAgreementRelationGuest FederationAgreementRelation = "GUEST"
 
 	// states
 	FederationAgreementStateFailed           FederationAgreementState = "FAILED"
@@ -46,32 +43,21 @@ const (
 	FederationAgreementStateNotAvailable     FederationAgreementState = "NOT_AVAILABLE"
 )
 
-// +kubebuilder:validation:XValidation:rule="self.technologyType == 'REST' ? has(self.restOptions) && !has(self.k8sOptions) : true",message="If technologyType is 'REST', restOptions must be specified and k8sOptions must be omitted"
-// +kubebuilder:validation:XValidation:rule="self.technologyType == 'K8S' ? has(self.k8sOptions) && !has(self.restOptions) : true",message="If technologyType is 'K8S', k8sOptions must be specified and restOptions must be omitted"
-// +kubebuilder:validation:XValidation:rule="!has(self.technologyType) || size(self.technologyType) == 0 ? !has(self.restOptions) && !has(self.k8sOptions) : true",message="technologyType is required to set restOptions or k8sOptions"
-// +kubebuilder:validation:XValidation:rule="(has(self.relationType) && self.relationType == 'GUEST' && has(self.restOptions)) ? has(self.restOptions.tokenUrl) : true",message="tokenUrl is required for GUEST using REST"
-// +kubebuilder:validation:XValidation:rule="self.technologyType == 'K8S' ? has(self.k8sOptions) && size(self.k8sOptions.namespace) > 0 : true",message="k8sOptions.namespace is required when technologyType is K8S"
-// +kubebuilder:validation:XValidation:rule="self.relationType == 'GUEST' && self.technologyType == 'K8S' ? has(self.k8sOptions.secretName) && size(self.k8sOptions.secretName) > 0 && has(self.k8sOptions.contextName) && size(self.k8sOptions.contextName) > 0 : true",message="k8sOptions.secretName and k8sOptions.contextName are required for GUEST using K8S"
 // FederationAgreementSpec defines the desired state of FederationAgreement
 type FederationAgreementSpec struct {
 	// +kubebuilder:validation:Enum=HOST;GUEST
 	// Relation type of the operator in the federation.
 	RelationType FederationAgreementRelation `json:"relationType"`
 
-	// +kubebuilder:validation:Enum=K8S;REST
-	// Technology used to communicate with the federation partner.
-	TechnologyType FederationAgreementTechnology `json:"technologyType"`
-
 	// LatestVersionId identifies the latest available ResourceDiscovery version.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
 	LatestVersionId string `json:"latestVersionId"`
 
-	// +kubebuilder:validation:Optional
-	RestOptions *RestOptions `json:"restOptions,omitempty"`
-
-	// +kubebuilder:validation:Optional
-	K8sOptions *K8sOptions `json:"k8sOptions,omitempty"`
+	// PreAgreementContextId identifies the ResourceDiscovery context this agreement belongs to.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	PreAgreementContextId string `json:"preAgreementContextId"`
 }
 
 // FederationAgreementStatus defines the observed state of FederationAgreement.

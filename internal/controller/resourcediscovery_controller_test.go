@@ -18,7 +18,9 @@ package controller
 
 import (
 	"context"
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	. "github.com/onsi/ginkgo/v2"
@@ -62,6 +64,7 @@ var _ = Describe("ResourceDiscovery Controller", func() {
 						FederationData: &policyv1alpha1.FederationData{
 							RelationType:       policyv1alpha1.ResourceDiscoveryRelationHost,
 							TechnologyType:     policyv1alpha1.ResourceDiscoveryTechnologyK8s,
+							InitialDate:        metav1.NewTime(time.Now()),
 							OrigOPFederationId: "test-federation",
 							OrigOPCountryCode:  "IT",
 							K8sOptions:         &policyv1alpha1.K8sOptions{Namespace: resourceNamespace},
@@ -102,21 +105,47 @@ var _ = Describe("ResourceDiscovery Controller", func() {
 			Expect(k8sClient.Get(ctx, typeNamespacedName, resourcediscovery)).To(Succeed())
 			Expect(resourcediscovery.Finalizers).To(ContainElement(policyv1alpha1.ResourceDiscoveryFinalizer))
 			Expect(resourcediscovery.Status.State).To(Equal(policyv1alpha1.ResourceDiscoveryStateAvailable))
+			expectedContextID := uuid.NewSHA1(uuid.Nil, []byte(
+				"test-federation"+
+					strconv.FormatInt(resourcediscovery.Spec.FederationData.InitialDate.UnixMilli(), 10)+
+					"IT",
+			)).String()
+			Expect(resourcediscovery.Status.PreAgreementContextId).To(Equal(expectedContextID))
 			Expect(resourcediscovery.Labels[policyv1alpha1.ResourceDiscoveryIdLabel]).To(Equal(
 				"discovery-" +
 					uuid.NewSHA1(uuid.Nil, []byte("test-federationIT")).String(),
 			))
+
+			originalContextID := resourcediscovery.Status.PreAgreementContextId
+			resourcediscovery.Spec.FederationData.InitialDate = metav1.NewTime(
+				resourcediscovery.Spec.FederationData.InitialDate.Add(24 * time.Hour),
+			)
+			Expect(k8sClient.Update(ctx, resourcediscovery)).To(Succeed())
+			_, err = controllerReconciler.Reconcile(ctx, reconcile.Request{
+				NamespacedName: typeNamespacedName,
+			})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(k8sClient.Get(ctx, typeNamespacedName, resourcediscovery)).To(Succeed())
+			Expect(resourcediscovery.Status.PreAgreementContextId).To(Equal(originalContextID))
 		})
 	})
 })
 
 type resourceDiscoveryClientStub struct {
-	createdLabel string
-	deleteCalled bool
+	createdLabel       string
+	createdInitialDate []metav1.Time
+	renewCalled        bool
+	deleteCalled       bool
 }
 
 func (s *resourceDiscoveryClientStub) CreateResourceDiscovery(_ context.Context, discovery *policyv1alpha1.ResourceDiscovery) error {
 	s.createdLabel = discovery.Labels[policyv1alpha1.ResourceDiscoveryIdLabel]
+	s.createdInitialDate = append(s.createdInitialDate, discovery.Spec.FederationData.InitialDate)
+	return nil
+}
+
+func (s *resourceDiscoveryClientStub) RenewResourceDiscovery(context.Context, *policyv1alpha1.ResourceDiscovery) error {
+	s.renewCalled = true
 	return nil
 }
 
@@ -146,6 +175,7 @@ func TestGuestResourceDiscoveryDeletionPersistsFinalizerRemoval(t *testing.T) {
 			FederationData: &policyv1alpha1.FederationData{
 				RelationType:   policyv1alpha1.ResourceDiscoveryRelationGuest,
 				TechnologyType: policyv1alpha1.ResourceDiscoveryTechnologyK8s,
+				InitialDate:    metav1.NewTime(time.Now()),
 			},
 		},
 	}
@@ -199,6 +229,7 @@ func TestGuestResourceDiscoveryGetsResourceIDLabel(t *testing.T) {
 			FederationData: &policyv1alpha1.FederationData{
 				RelationType:       policyv1alpha1.ResourceDiscoveryRelationGuest,
 				TechnologyType:     policyv1alpha1.ResourceDiscoveryTechnologyRest,
+				InitialDate:        metav1.NewTime(time.Now()),
 				OrigOPFederationId: "test-federation",
 				OrigOPCountryCode:  "IT",
 				RestOptions: &policyv1alpha1.RestOptions{
@@ -237,5 +268,205 @@ func TestGuestResourceDiscoveryGetsResourceIDLabel(t *testing.T) {
 	}
 	if stub.createdLabel != expectedLabel {
 		t.Fatalf("created guest label %q, want %q", stub.createdLabel, expectedLabel)
+	}
+}
+
+func TestReconcilePreAgreementContextExpiry(t *testing.T) {
+	initialDate := metav1.NewTime(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC))
+	discovery := &policyv1alpha1.ResourceDiscovery{
+		Spec: policyv1alpha1.ResourceDiscoverySpec{
+			FederationData: &policyv1alpha1.FederationData{InitialDate: initialDate},
+		},
+		Status: policyv1alpha1.ResourceDiscoveryStatus{
+			State: policyv1alpha1.ResourceDiscoveryStateAvailable,
+		},
+	}
+
+	initialRenewal := metav1.NewTime(initialDate.Time.Add(7*24*time.Hour - time.Hour))
+	initialExpiry := metav1.NewTime(initialDate.Time.Add(7 * 24 * time.Hour))
+	requeueAfter, ok := reconcilePreAgreementContextExpiry(discovery, initialDate.Time)
+	if !ok {
+		t.Fatal("initializing expiry returned false")
+	}
+	if !discovery.Status.PreAgreementContextRenewalDate.Equal(&initialRenewal) {
+		t.Fatalf("renewal date = %s, want %s", discovery.Status.PreAgreementContextRenewalDate, initialRenewal)
+	}
+	if !discovery.Status.PreAgreementContextExpiryDate.Equal(&initialExpiry) {
+		t.Fatalf("expiry date = %s, want %s", discovery.Status.PreAgreementContextExpiryDate, initialExpiry)
+	}
+	if want := initialRenewal.Sub(initialDate.Time) + time.Second; requeueAfter != want {
+		t.Fatalf("requeue after = %s, want %s", requeueAfter, want)
+	}
+
+	renewalTime := initialRenewal.Time.Add(time.Second)
+	requeueAfter, ok = reconcilePreAgreementContextExpiry(discovery, renewalTime)
+	if !ok {
+		t.Fatal("applying automatic renewal returned false")
+	}
+	renewedExpiry := metav1.NewTime(initialRenewal.Time.Add(7 * 24 * time.Hour))
+	if !discovery.Status.PreAgreementContextExpiryDate.Equal(&renewedExpiry) {
+		t.Fatalf("renewed expiry = %s, want %s", discovery.Status.PreAgreementContextExpiryDate, renewedExpiry)
+	}
+	if !discovery.Status.PreAgreementContextRenewalDate.IsZero() {
+		t.Fatalf("renewal date = %s, want zero after one-time renewal", discovery.Status.PreAgreementContextRenewalDate)
+	}
+	if want := renewedExpiry.Sub(renewalTime) + time.Second; requeueAfter != want {
+		t.Fatalf("requeue after renewal = %s, want %s", requeueAfter, want)
+	}
+
+	requeueAfter, ok = reconcilePreAgreementContextExpiry(discovery, renewedExpiry.Time.Add(time.Second))
+	if !ok {
+		t.Fatal("locking expired context returned false")
+	}
+	if discovery.Status.State != policyv1alpha1.ResourceDiscoveryStateLocked {
+		t.Fatalf("state = %q, want %q", discovery.Status.State, policyv1alpha1.ResourceDiscoveryStateLocked)
+	}
+	if !discovery.Status.PreAgreementContextExpiryDate.IsZero() {
+		t.Fatalf("expiry date = %s, want zero after lock", discovery.Status.PreAgreementContextExpiryDate)
+	}
+	if requeueAfter != 0 {
+		t.Fatalf("requeue after lock = %s, want 0", requeueAfter)
+	}
+}
+
+func TestGuestManualRenewalSendsRequestAndWaitsForHostStatus(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := policyv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	discovery := &policyv1alpha1.ResourceDiscovery{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:       "guest-discovery",
+			Namespace:  "guest",
+			Finalizers: []string{policyv1alpha1.ResourceDiscoveryFinalizer},
+			Labels: map[string]string{
+				policyv1alpha1.ResourceDiscoveryIdLabel: "remote-discovery",
+			},
+			Annotations: map[string]string{
+				policyv1alpha1.ResourceDiscoveryRenewalAnnotation: "required",
+			},
+		},
+		Spec: policyv1alpha1.ResourceDiscoverySpec{
+			FederationData: &policyv1alpha1.FederationData{
+				RelationType:   policyv1alpha1.ResourceDiscoveryRelationGuest,
+				TechnologyType: policyv1alpha1.ResourceDiscoveryTechnologyK8s,
+				K8sOptions:     &policyv1alpha1.K8sOptions{Namespace: "host"},
+			},
+		},
+		Status: policyv1alpha1.ResourceDiscoveryStatus{
+			State: policyv1alpha1.ResourceDiscoveryStateLocked,
+		},
+	}
+	k8sClient := fake.NewClientBuilder().
+		WithScheme(scheme).
+		WithStatusSubresource(&policyv1alpha1.ResourceDiscovery{}).
+		WithObjects(discovery).
+		Build()
+	externalClient := &resourceDiscoveryClientStub{}
+	reconciler := &ResourceDiscoveryReconciler{
+		Client:    k8sClient,
+		Scheme:    scheme,
+		K8sClient: externalClient,
+	}
+
+	request := reconcile.Request{NamespacedName: types.NamespacedName{
+		Name: discovery.Name, Namespace: discovery.Namespace,
+	}}
+	if _, err := reconciler.Reconcile(context.Background(), request); err != nil {
+		t.Fatalf("reconcile manual renewal request: %v", err)
+	}
+	if !externalClient.renewCalled {
+		t.Fatal("expected manual renewal request to be sent to host")
+	}
+
+	got := &policyv1alpha1.ResourceDiscovery{}
+	if err := k8sClient.Get(context.Background(), request.NamespacedName, got); err != nil {
+		t.Fatalf("get guest ResourceDiscovery: %v", err)
+	}
+	if got.Status.State != policyv1alpha1.ResourceDiscoveryStateNotAvailable {
+		t.Fatalf("guest state = %q, want %q", got.Status.State, policyv1alpha1.ResourceDiscoveryStateNotAvailable)
+	}
+	if got.Annotations[policyv1alpha1.ResourceDiscoveryRenewalAnnotation] != "required" {
+		t.Fatalf("guest renewal annotation = %q, want required until host renewal is observed", got.Annotations[policyv1alpha1.ResourceDiscoveryRenewalAnnotation])
+	}
+}
+
+func TestHostManualRenewalReactivatesLockedContextWithoutChangingID(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := policyv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	const contextID = "stable-context-id"
+	discovery := &policyv1alpha1.ResourceDiscovery{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:       "host-discovery",
+			Namespace:  "host",
+			Finalizers: []string{policyv1alpha1.ResourceDiscoveryFinalizer},
+			Annotations: map[string]string{
+				policyv1alpha1.ResourceDiscoveryRenewalAnnotation: "required",
+			},
+		},
+		Spec: policyv1alpha1.ResourceDiscoverySpec{
+			FederationData: &policyv1alpha1.FederationData{
+				RelationType: policyv1alpha1.ResourceDiscoveryRelationHost,
+				InitialDate:  metav1.NewTime(time.Now().Add(-30 * 24 * time.Hour)),
+			},
+		},
+		Status: policyv1alpha1.ResourceDiscoveryStatus{
+			State:                 policyv1alpha1.ResourceDiscoveryStateLocked,
+			PreAgreementContextId: contextID,
+		},
+	}
+	k8sClient := fake.NewClientBuilder().
+		WithScheme(scheme).
+		WithStatusSubresource(&policyv1alpha1.ResourceDiscovery{}).
+		WithObjects(discovery).
+		Build()
+	reconciler := &ResourceDiscoveryReconciler{Client: k8sClient, Scheme: scheme}
+	request := reconcile.Request{NamespacedName: types.NamespacedName{
+		Name: discovery.Name, Namespace: discovery.Namespace,
+	}}
+
+	if _, err := reconciler.Reconcile(context.Background(), request); err != nil {
+		t.Fatalf("reconcile host manual renewal: %v", err)
+	}
+	got := &policyv1alpha1.ResourceDiscovery{}
+	if err := k8sClient.Get(context.Background(), request.NamespacedName, got); err != nil {
+		t.Fatalf("get host ResourceDiscovery: %v", err)
+	}
+	if got.Status.State != policyv1alpha1.ResourceDiscoveryStateAvailable {
+		t.Fatalf("host state = %q, want %q", got.Status.State, policyv1alpha1.ResourceDiscoveryStateAvailable)
+	}
+	if got.Status.PreAgreementContextId != contextID {
+		t.Fatalf("context ID = %q, want unchanged %q", got.Status.PreAgreementContextId, contextID)
+	}
+	if got.Annotations[policyv1alpha1.ResourceDiscoveryRenewalAnnotation] != "not-required" {
+		t.Fatalf("host renewal annotation = %q, want not-required", got.Annotations[policyv1alpha1.ResourceDiscoveryRenewalAnnotation])
+	}
+
+	now := time.Now()
+	wantMinExpiry := now.Add(7*24*time.Hour - time.Minute)
+	wantMaxExpiry := now.Add(7*24*time.Hour + time.Minute)
+	if got.Status.PreAgreementContextExpiryDate.Before(&metav1.Time{Time: wantMinExpiry}) ||
+		got.Status.PreAgreementContextExpiryDate.After(wantMaxExpiry) {
+		t.Fatalf("expiry date = %s, want about 7 days from host receipt", got.Status.PreAgreementContextExpiryDate)
+	}
+	wantMinRenewal := now.Add(7*24*time.Hour - time.Hour - time.Minute)
+	wantMaxRenewal := now.Add(7*24*time.Hour - time.Hour + time.Minute)
+	if got.Status.PreAgreementContextRenewalDate.Before(&metav1.Time{Time: wantMinRenewal}) ||
+		got.Status.PreAgreementContextRenewalDate.After(wantMaxRenewal) {
+		t.Fatalf("renewal date = %s, want about 1 hour before expiry", got.Status.PreAgreementContextRenewalDate)
+	}
+}
+
+func TestReconcilePreAgreementContextExpiryReturnsFalseWithoutInitialDate(t *testing.T) {
+	discovery := &policyv1alpha1.ResourceDiscovery{
+		Spec: policyv1alpha1.ResourceDiscoverySpec{
+			FederationData: &policyv1alpha1.FederationData{},
+		},
+	}
+
+	if _, ok := reconcilePreAgreementContextExpiry(discovery, time.Now()); ok {
+		t.Fatal("expected false when InitialDate is missing")
 	}
 }

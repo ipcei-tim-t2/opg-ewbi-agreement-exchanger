@@ -31,6 +31,7 @@ const (
 
 	// annotations
 	ResourceDiscoveryWatcherAnnotation = "opg.ewbi.katalis.com/resource-discovery-watchers-stopped"
+	ResourceDiscoveryRenewalAnnotation = "opg.ewbi.katalis.com/renew-federation"
 
 	// labels
 	ResourceDiscoveryIdLabel = "opg.ewbi.katalis.com/id"
@@ -69,6 +70,11 @@ type FederationData struct {
 	// Technology used to communicate with the federation partner.
 	// +kubebuilder:validation:Enum=K8S;REST
 	TechnologyType ResourceDiscoveryTechnology `json:"technologyType"`
+
+	// InitialDate is the date and time the pre-agreement context was initiated.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Format=date-time
+	InitialDate metav1.Time `json:"initialDate"`
 
 	// Globally unique identifier allocated to an operator platform.
 	// +kubebuilder:validation:Optional
@@ -115,6 +121,18 @@ type ResourceDiscoveryStatus struct {
 	// LatestVersionId is the host-provided identifier of the latest available version.
 	// +kubebuilder:validation:MinLength=1
 	LatestVersionId string `json:"latestVersionId,omitempty"`
+
+	// PreAgreementContextId identifies the pre-agreement context provided by the host.
+	// +kubebuilder:validation:MinLength=1
+	PreAgreementContextId string `json:"preAgreementContextId,omitempty"`
+
+	// PreAgreementContextExpiryDate is the current expiry date of the pre-agreement context.
+	// +kubebuilder:validation:Format=date-time
+	PreAgreementContextExpiryDate metav1.Time `json:"preAgreementContextExpiryDate,omitempty"`
+
+	// PreAgreementContextRenewalDate is the one-time automatic renewal date.
+	// +kubebuilder:validation:Format=date-time
+	PreAgreementContextRenewalDate metav1.Time `json:"preAgreementContextRenewalDate,omitempty"`
 
 	// +kubebuilder:validation:Enum=FAILED;TEMPORARY_FAILURE;AVAILABLE;LOCKED;NOT_AVAILABLE
 	// State of the resource discovery.

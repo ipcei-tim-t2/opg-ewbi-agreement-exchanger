@@ -49,22 +49,14 @@ spec:
           spec:
             description: spec defines the desired state of FederationAgreement
             properties:
-              k8sOptions:
-                description: K8sOptions contains the Kubernetes connection details
-                  used to reach the host cluster.
-                properties:
-                  contextName:
-                    type: string
-                  namespace:
-                    type: string
-                  secretName:
-                    type: string
-                required:
-                - namespace
-                type: object
               latestVersionId:
                 description: LatestVersionId identifies the latest available ResourceDiscovery
                   version.
+                minLength: 1
+                type: string
+              preAgreementContextId:
+                description: PreAgreementContextId identifies the ResourceDiscovery
+                  context this agreement belongs to.
                 minLength: 1
                 type: string
               relationType:
@@ -73,54 +65,11 @@ spec:
                 - HOST
                 - GUEST
                 type: string
-              restOptions:
-                description: RestOptions contains the REST connection details used
-                  to reach the federation partner.
-                properties:
-                  partnerStatusLink:
-                    pattern: ^https?://[^\s/$.?#].[^\s]*$
-                    type: string
-                  tokenUrl:
-                    pattern: ^https?://[^\s/$.?#].[^\s]*$
-                    type: string
-                required:
-                - partnerStatusLink
-                type: object
-              technologyType:
-                description: Technology used to communicate with the federation partner.
-                enum:
-                - K8S
-                - REST
-                type: string
             required:
             - latestVersionId
+            - preAgreementContextId
             - relationType
-            - technologyType
             type: object
-            x-kubernetes-validations:
-            - message: If technologyType is 'REST', restOptions must be specified
-                and k8sOptions must be omitted
-              rule: 'self.technologyType == ''REST'' ? has(self.restOptions) && !has(self.k8sOptions)
-                : true'
-            - message: If technologyType is 'K8S', k8sOptions must be specified and
-                restOptions must be omitted
-              rule: 'self.technologyType == ''K8S'' ? has(self.k8sOptions) && !has(self.restOptions)
-                : true'
-            - message: technologyType is required to set restOptions or k8sOptions
-              rule: '!has(self.technologyType) || size(self.technologyType) == 0 ?
-                !has(self.restOptions) && !has(self.k8sOptions) : true'
-            - message: tokenUrl is required for GUEST using REST
-              rule: '(has(self.relationType) && self.relationType == ''GUEST'' &&
-                has(self.restOptions)) ? has(self.restOptions.tokenUrl) : true'
-            - message: k8sOptions.namespace is required when technologyType is K8S
-              rule: 'self.technologyType == ''K8S'' ? has(self.k8sOptions) && size(self.k8sOptions.namespace)
-                > 0 : true'
-            - message: k8sOptions.secretName and k8sOptions.contextName are required
-                for GUEST using K8S
-              rule: 'self.relationType == ''GUEST'' && self.technologyType == ''K8S''
-                ? has(self.k8sOptions.secretName) && size(self.k8sOptions.secretName)
-                > 0 && has(self.k8sOptions.contextName) && size(self.k8sOptions.contextName)
-                > 0 : true'
           status:
             description: status defines the observed state of FederationAgreement
             properties:

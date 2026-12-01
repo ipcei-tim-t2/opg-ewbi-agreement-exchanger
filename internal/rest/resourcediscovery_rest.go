@@ -19,6 +19,11 @@ func (r *ResourceDiscoveryReconciler) CreateResourceDiscovery(context.Context, *
 	return errors.New("REST transport for ResourceDiscovery is not implemented: REST API contract is not defined")
 }
 
+// RenewResourceDiscovery is a placeholder for the REST transport implementation of ResourceDiscovery renewal.
+func (r *ResourceDiscoveryReconciler) RenewResourceDiscovery(context.Context, *ewbiv1alpha1.ResourceDiscovery) error {
+	return errors.New("REST transport for ResourceDiscovery renewal is not implemented: REST API contract is not defined")
+}
+
 // DeleteResourceDiscovery is a placeholder for the REST transport implementation of ResourceDiscovery deletion.
 func (r *ResourceDiscoveryReconciler) DeleteResourceDiscovery(context.Context, *ewbiv1alpha1.ResourceDiscovery) error {
 	return errors.New("REST transport for ResourceDiscovery is not implemented: REST API contract is not defined")
