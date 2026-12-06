@@ -13,8 +13,8 @@ rules:
 - apiGroups:
   - policy.opg.ewbi.katalis.com
   resources:
-  - federationagreements
   - resourcediscoveries
+  - federationagreements
   verbs:
   - get
   - list

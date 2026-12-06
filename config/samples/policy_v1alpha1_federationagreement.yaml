@@ -8,11 +8,7 @@ metadata:
   name: federationagreement-sample
 spec:
   relationType: GUEST
-  latestVersionId: policy-v1
-  # Copy this value from the associated ResourceDiscovery status.
-  preAgreementContextId: c1ef6768-87ef-5085-a3e1-588915602269
-  #preAgreementContextId: <PRE-AGREEMENT-CONTEXT-ID>
-
-# The status section is commented to be applicable on a test cluster.
-# status:
-#   state: AVAILABLE
+  latestVersionId: <LATEST-POLICY-VERSION-ID> # The latestVersionId should match the latestVersionId from the associated ResourceDiscovery status.
+  preAgreementContextId: <PRE-AGREEMENT-CONTEXT-ID> # The preAgreementContextId should match the preAgreementContextId from the associated ResourceDiscovery status.
+status:
+  state: AVAILABLE

@@ -10,40 +10,38 @@ spec:
   federationData:
     relationType: GUEST
     technologyType: K8S
-    initialDate: "2026-12-01T00:00:00Z"
+    initialDate: "<INITIAL-DATE>"
     origOPFederationId: example-federation
     origOPCountryCode: IT
     k8sOptions:
       namespace: host
       secretName: kubeconfig-secret 
       contextName: host
-
-# The status section is commented to be applicable on a test cluster.
-# status:
-#   state: AVAILABLE
-#   latestVersionId: policy-v1
-#   regions:
-#     - name: Norther Italy
-#       country: Italy
-#       features:
-#         hcpEnabled: true
-#         gpuAcceleration: true
-#     - name: Center Italy
-#       country: Italy
-#       features:
-#         energyConsumption: 65
-#         slaTier: gold
-#     - name: South Italy
-#       country: Italy
-#       features:
-#         renewableEnergy: true
-#         dataCenterTier: tier-3
-#   rules:
-#     - id: dataresidency
-#       name: Data residency
-#       description: Data must remain in Italy.
-#       value: Italy
-#     - id: datadeletionuponexit
-#       name: Data deletion upon exit
-#       description: Data is deleted when the guest exits the federation.
-#       value: "true"
+status:
+  state: AVAILABLE
+  latestVersionId: policy-v1
+  regions:
+    - name: Norther Italy
+      country: Italy
+      features:
+        hcpEnabled: true
+        gpuAcceleration: true
+    - name: Center Italy
+      country: Italy
+      features:
+        energyConsumption: 65
+        slaTier: gold
+    - name: South Italy
+      country: Italy
+      features:
+        renewableEnergy: true
+        dataCenterTier: tier-3
+  rules:
+    - id: dataresidency
+      name: Data residency
+      description: Data must remain in Italy.
+      value: Italy
+    - id: datadeletionuponexit
+      name: Data deletion upon exit
+      description: Data is deleted when the guest exits the federation.
+      value: "true"
