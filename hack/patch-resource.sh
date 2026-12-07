@@ -52,20 +52,40 @@ case "$RESOURCE_TYPE" in
               }
             }
           ],
-          "rules": [
-            {
-              "id": "dataresidency",
-              "name": "Data residency",
-              "description": "Data must remain in Italy.",
-              "value": "Italy"
-            },
-            {
-              "id": "datadeletionuponexit",
-              "name": "Data deletion upon exit",
-              "description": "Data is deleted when the guest exits the federation.",
-              "value": "true"
-            }
-          ]
+          "rules": {
+            "Set": [
+              {
+                "id": "data-residency",
+                "description": "Data must remain in Italy.",
+                "target": "host",
+                "onViolation": "abort",
+                "priority": 10,
+                "constraint": [
+                  {
+                    "leftOperand": "spatial",
+                    "operator": "eq",
+                    "rightOperand": "Italy",
+                    "dataType": "string"
+                  }
+                ]
+              },
+              {
+                "id": "iso-27001-compliance",
+                "description": "Must comply with ISO/IEC 27001:2022.",
+                "target": "guest",
+                "onViolation": "warn",
+                "priority": 5,
+                "constraint": [
+                  {
+                    "leftOperand": "complianceStandard",
+                    "operator": "eq",
+                    "rightOperand": "ISO/IEC 27001:2022",
+                    "dataType": "string"
+                  }
+                ]
+              }
+            ]
+          }
         }
       }' >/dev/null
     echo "Patch completed successfully for ResourceDiscovery '${RESOURCE_NAME}' in namespace '${NAMESPACE}'."

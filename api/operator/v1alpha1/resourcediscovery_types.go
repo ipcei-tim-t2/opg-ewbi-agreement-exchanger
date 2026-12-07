@@ -117,6 +117,7 @@ type K8sOptions struct {
 }
 
 // ResourceDiscoveryStatus defines the observed state of ResourceDiscovery.
+// +kubebuilder:validation:XValidation:rule="!has(self.rules.Offer) && !has(self.rules.Agreement)",message="ResourceDiscovery status rules must all be Set rules"
 type ResourceDiscoveryStatus struct {
 	// LatestVersionId is the host-provided identifier of the latest available version.
 	// +kubebuilder:validation:MinLength=1
@@ -140,13 +141,15 @@ type ResourceDiscoveryStatus struct {
 
 	// +kubebuilder:validation:Required
 	// +kubebuilder:default={}
-	Regions []ProvidedRegion `json:"regions"`
+	Regions []Region `json:"regions"`
 
-	Rules []ProvidedPolicyRule `json:"rules,omitempty"`
+	// +kubebuilder:validation:Required
+	// +kubebuilder:default={}
+	Rules PolicyKinds `json:"rules,omitzero"`
 }
 
-// ProvidedRegion describes a region provided by the host.
-type ProvidedRegion struct {
+// Region describes a region.
+type Region struct {
 	// Name is the display name of the region.
 	Name string `json:"name"`
 
@@ -195,25 +198,6 @@ type ProvidedRegionFeatures struct {
 	// CarbonIntensity is the carbon intensity value for the region.
 	// Example: 42.
 	CarbonIntensity *int64 `json:"carbonIntensity,omitempty"`
-}
-
-// ProvidedPolicyRule describes a host policy rule for the guest.
-type ProvidedPolicyRule struct {
-	// +kubebuilder:validation:Required
-	// ID is the policy rule identifier.
-	ID string `json:"id"`
-
-	// +kubebuilder:validation:Required
-	// Name is the policy rule name.
-	Name string `json:"name"`
-
-	// +kubebuilder:validation:Required
-	// Description explains the policy rule.
-	Description string `json:"description"`
-
-	// +kubebuilder:validation:Required
-	// Value is the value associated with the policy rule.
-	Value string `json:"value"`
 }
 
 // +kubebuilder:object:root=true
