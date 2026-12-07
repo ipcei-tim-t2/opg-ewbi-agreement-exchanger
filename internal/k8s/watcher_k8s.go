@@ -32,7 +32,7 @@ import (
 
 const (
 	federationAgreementResource = "federationagreements"
-	resourceDiscoveryResource   = "resourcediscoveries"
+	partnerDiscoveryResource    = "partnerdiscoveries"
 )
 
 type remoteResourceWatcher struct {
@@ -138,10 +138,10 @@ func (w *remoteResourceWatcher) Stop(namespace, remoteName, localName, resource 
 
 var (
 	federationAgreementWatcher = newRemoteResourceWatcher()
-	resourceDiscoveryWatcher   = newRemoteResourceWatcher()
+	partnerDiscoveryWatcher    = newRemoteResourceWatcher()
 
 	FederationAgreementRemoteEvents = federationAgreementWatcher.Events()
-	ResourceDiscoveryEvents         = resourceDiscoveryWatcher.Events()
+	PartnerDiscoveryEvents          = partnerDiscoveryWatcher.Events()
 )
 
 // watcherForResource returns the appropriate remoteResourceWatcher for the given resource type.
@@ -149,8 +149,8 @@ func watcherForResource(resource string) (*remoteResourceWatcher, bool) {
 	switch resource {
 	case federationAgreementResource:
 		return federationAgreementWatcher, true
-	case resourceDiscoveryResource:
-		return resourceDiscoveryWatcher, true
+	case partnerDiscoveryResource:
+		return partnerDiscoveryWatcher, true
 	default:
 		return nil, false
 	}

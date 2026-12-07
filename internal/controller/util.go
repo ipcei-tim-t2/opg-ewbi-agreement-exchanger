@@ -11,13 +11,13 @@ import (
 )
 
 // IsGuestResource reports whether the relation identifies a guest resource.
-func IsGuestResource(relation policyv1alpha1.ResourceDiscoveryRelation) bool {
-	return relation == policyv1alpha1.ResourceDiscoveryRelationGuest
+func IsGuestResource(relation policyv1alpha1.PartnerDiscoveryRelation) bool {
+	return relation == policyv1alpha1.PartnerDiscoveryRelationGuest
 }
 
 // IsRestTechnology reports whether the selected technology uses the REST transport.
-func IsRestTechnology(technology policyv1alpha1.ResourceDiscoveryTechnology) bool {
-	return technology == policyv1alpha1.ResourceDiscoveryTechnologyRest
+func IsRestTechnology(technology policyv1alpha1.PartnerDiscoveryTechnology) bool {
+	return technology == policyv1alpha1.PartnerDiscoveryTechnologyRest
 }
 
 // isTransientError identifies temporary errors that should be retried without setting the state to Failed.

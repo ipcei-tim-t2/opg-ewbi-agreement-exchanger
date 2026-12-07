@@ -1,11 +1,11 @@
 apiVersion: policy.opg.ewbi.katalis.com/v1alpha1
-kind: ResourceDiscovery
+kind: PartnerDiscovery
 metadata:
   labels:
     app.kubernetes.io/name: opg-ewbi-agreement-exchanger
     app.kubernetes.io/managed-by: kustomize
   namespace: guest
-  name: resourcediscovery-sample
+  name: partnerdiscovery-sample
 spec:
   federationData:
     relationType: GUEST

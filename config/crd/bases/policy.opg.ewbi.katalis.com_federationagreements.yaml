@@ -50,12 +50,12 @@ spec:
             description: spec defines the desired state of FederationAgreement
             properties:
               latestVersionId:
-                description: LatestVersionId identifies the latest available ResourceDiscovery
+                description: LatestVersionId identifies the latest available PartnerDiscovery
                   version.
                 minLength: 1
                 type: string
               preAgreementContextId:
-                description: PreAgreementContextId identifies the ResourceDiscovery
+                description: PreAgreementContextId identifies the PartnerDiscovery
                   context this agreement belongs to.
                 minLength: 1
                 type: string

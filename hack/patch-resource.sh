@@ -19,7 +19,7 @@ RESOURCE_NAME="$3"
 
 case "$RESOURCE_TYPE" in
   discovery)
-    kubectl patch resourcediscoveries "$RESOURCE_NAME" \
+    kubectl patch partnerdiscoveries "$RESOURCE_NAME" \
       --namespace "$NAMESPACE" \
       --subresource=status \
       --type=merge \
@@ -88,7 +88,7 @@ case "$RESOURCE_TYPE" in
           }
         }
       }' >/dev/null
-    echo "Patch completed successfully for ResourceDiscovery '${RESOURCE_NAME}' in namespace '${NAMESPACE}'."
+    echo "Patch completed successfully for PartnerDiscovery '${RESOURCE_NAME}' in namespace '${NAMESPACE}'."
     ;;
   agreement)
     kubectl patch federationagreements "$RESOURCE_NAME" \

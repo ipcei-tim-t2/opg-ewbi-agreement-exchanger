@@ -8,7 +8,7 @@ metadata:
   name: federationagreement-sample
 spec:
   relationType: GUEST
-  latestVersionId: <LATEST-POLICY-VERSION-ID> # The latestVersionId should match the latestVersionId from the associated ResourceDiscovery status.
-  preAgreementContextId: <PRE-AGREEMENT-CONTEXT-ID> # The preAgreementContextId should match the preAgreementContextId from the associated ResourceDiscovery status.
+  latestVersionId: <LATEST-POLICY-VERSION-ID> # The latestVersionId should match the latestVersionId from the associated PartnerDiscovery status.
+  preAgreementContextId: <PRE-AGREEMENT-CONTEXT-ID> # The preAgreementContextId should match the preAgreementContextId from the associated PartnerDiscovery status.
 status:
   state: AVAILABLE

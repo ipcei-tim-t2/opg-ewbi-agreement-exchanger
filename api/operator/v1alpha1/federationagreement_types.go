@@ -49,12 +49,12 @@ type FederationAgreementSpec struct {
 	// Relation type of the operator in the federation.
 	RelationType FederationAgreementRelation `json:"relationType"`
 
-	// LatestVersionId identifies the latest available ResourceDiscovery version.
+	// LatestVersionId identifies the latest available PartnerDiscovery version.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
 	LatestVersionId string `json:"latestVersionId"`
 
-	// PreAgreementContextId identifies the ResourceDiscovery context this agreement belongs to.
+	// PreAgreementContextId identifies the PartnerDiscovery context this agreement belongs to.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
 	PreAgreementContextId string `json:"preAgreementContextId"`
