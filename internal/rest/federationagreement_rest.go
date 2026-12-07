@@ -15,16 +15,16 @@ type FederationAgreementReconciler struct {
 }
 
 // CreateFederationAgreement is a placeholder for the REST transport implementation of FederationAgreement creation.
-func (r *FederationAgreementReconciler) CreateFederationAgreement(context.Context, *ewbiv1alpha1.FederationAgreement, *ewbiv1alpha1.ResourceDiscovery) error {
+func (r *FederationAgreementReconciler) CreateFederationAgreement(context.Context, *ewbiv1alpha1.FederationAgreement, *ewbiv1alpha1.PartnerDiscovery) error {
 	return errors.New("REST transport for FederationAgreement is not implemented: REST API contract is not defined")
 }
 
 // DeleteFederationAgreement is a placeholder for the REST transport implementation of FederationAgreement deletion.
-func (r *FederationAgreementReconciler) DeleteFederationAgreement(context.Context, *ewbiv1alpha1.FederationAgreement, *ewbiv1alpha1.ResourceDiscovery) error {
+func (r *FederationAgreementReconciler) DeleteFederationAgreement(context.Context, *ewbiv1alpha1.FederationAgreement, *ewbiv1alpha1.PartnerDiscovery) error {
 	return errors.New("REST transport for FederationAgreement is not implemented: REST API contract is not defined")
 }
 
 // UpdateFederationAgreementStatus is a placeholder for the REST transport implementation of FederationAgreement status update.
-func (r *FederationAgreementReconciler) UpdateFederationAgreementStatus(context.Context, *ewbiv1alpha1.FederationAgreement, *ewbiv1alpha1.ResourceDiscovery) error {
+func (r *FederationAgreementReconciler) UpdateFederationAgreementStatus(context.Context, *ewbiv1alpha1.FederationAgreement, *ewbiv1alpha1.PartnerDiscovery) error {
 	return errors.New("REST transport for FederationAgreement is not implemented: REST API contract is not defined")
 }

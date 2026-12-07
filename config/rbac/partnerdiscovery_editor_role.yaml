@@ -11,12 +11,12 @@ metadata:
   labels:
     app.kubernetes.io/name: opg-ewbi-agreement-exchanger
     app.kubernetes.io/managed-by: kustomize
-  name: resourcediscovery-editor-role
+  name: partnerdiscovery-editor-role
 rules:
 - apiGroups:
   - policy.opg.ewbi.katalis.com
   resources:
-  - resourcediscoveries
+  - partnerdiscoveries
   verbs:
   - create
   - delete
@@ -28,6 +28,6 @@ rules:
 - apiGroups:
   - policy.opg.ewbi.katalis.com
   resources:
-  - resourcediscoveries/status
+  - partnerdiscoveries/status
   verbs:
   - get

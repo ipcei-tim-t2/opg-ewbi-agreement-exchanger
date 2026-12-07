@@ -21,37 +21,37 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
-type ResourceDiscoveryRelation string
-type ResourceDiscoveryTechnology string
-type ResourceDiscoveryState string
+type PartnerDiscoveryRelation string
+type PartnerDiscoveryTechnology string
+type PartnerDiscoveryState string
 
 const (
 	// finalizers
-	ResourceDiscoveryFinalizer = "katalis.com/resourcediscovery.opg.ewbi.finalizer"
+	PartnerDiscoveryFinalizer = "katalis.com/partnerdiscovery.opg.ewbi.finalizer"
 
 	// annotations
-	ResourceDiscoveryWatcherAnnotation = "opg.ewbi.katalis.com/resource-discovery-watchers-stopped"
-	ResourceDiscoveryRenewalAnnotation = "opg.ewbi.katalis.com/renew-federation"
+	PartnerDiscoveryWatcherAnnotation = "opg.ewbi.katalis.com/resource-discovery-watchers-stopped"
+	PartnerDiscoveryRenewalAnnotation = "opg.ewbi.katalis.com/renew-federation"
 
 	// labels
-	ResourceDiscoveryIdLabel = "opg.ewbi.katalis.com/id"
+	PartnerDiscoveryIdLabel = "opg.ewbi.katalis.com/id"
 
 	// relations and technologies
-	ResourceDiscoveryRelationHost   ResourceDiscoveryRelation   = "HOST"
-	ResourceDiscoveryRelationGuest  ResourceDiscoveryRelation   = "GUEST"
-	ResourceDiscoveryTechnologyK8s  ResourceDiscoveryTechnology = "K8S"
-	ResourceDiscoveryTechnologyRest ResourceDiscoveryTechnology = "REST"
+	PartnerDiscoveryRelationHost   PartnerDiscoveryRelation   = "HOST"
+	PartnerDiscoveryRelationGuest  PartnerDiscoveryRelation   = "GUEST"
+	PartnerDiscoveryTechnologyK8s  PartnerDiscoveryTechnology = "K8S"
+	PartnerDiscoveryTechnologyRest PartnerDiscoveryTechnology = "REST"
 
 	// states
-	ResourceDiscoveryStateFailed           ResourceDiscoveryState = "FAILED"
-	ResourceDiscoveryStateTemporaryFailure ResourceDiscoveryState = "TEMPORARY_FAILURE"
-	ResourceDiscoveryStateAvailable        ResourceDiscoveryState = "AVAILABLE"
-	ResourceDiscoveryStateLocked           ResourceDiscoveryState = "LOCKED"
-	ResourceDiscoveryStateNotAvailable     ResourceDiscoveryState = "NOT_AVAILABLE"
+	PartnerDiscoveryStateFailed           PartnerDiscoveryState = "FAILED"
+	PartnerDiscoveryStateTemporaryFailure PartnerDiscoveryState = "TEMPORARY_FAILURE"
+	PartnerDiscoveryStateAvailable        PartnerDiscoveryState = "AVAILABLE"
+	PartnerDiscoveryStateLocked           PartnerDiscoveryState = "LOCKED"
+	PartnerDiscoveryStateNotAvailable     PartnerDiscoveryState = "NOT_AVAILABLE"
 )
 
-// ResourceDiscoverySpec defines the desired state of ResourceDiscovery
-type ResourceDiscoverySpec struct {
+// PartnerDiscoverySpec defines the desired state of PartnerDiscovery
+type PartnerDiscoverySpec struct {
 	// +kubebuilder:validation:Required
 	FederationData *FederationData `json:"federationData"`
 }
@@ -65,11 +65,11 @@ type ResourceDiscoverySpec struct {
 type FederationData struct {
 	// Relation type of the operator in the federation.
 	// +kubebuilder:validation:Enum=HOST;GUEST
-	RelationType ResourceDiscoveryRelation `json:"relationType"`
+	RelationType PartnerDiscoveryRelation `json:"relationType"`
 
 	// Technology used to communicate with the federation partner.
 	// +kubebuilder:validation:Enum=K8S;REST
-	TechnologyType ResourceDiscoveryTechnology `json:"technologyType"`
+	TechnologyType PartnerDiscoveryTechnology `json:"technologyType"`
 
 	// InitialDate is the date and time the pre-agreement context was initiated.
 	// +kubebuilder:validation:Required
@@ -116,9 +116,9 @@ type K8sOptions struct {
 	ContextName string `json:"contextName,omitempty"`
 }
 
-// ResourceDiscoveryStatus defines the observed state of ResourceDiscovery.
-// +kubebuilder:validation:XValidation:rule="!has(self.rules.Offer) && !has(self.rules.Agreement)",message="ResourceDiscovery status rules must all be Set rules"
-type ResourceDiscoveryStatus struct {
+// PartnerDiscoveryStatus defines the observed state of PartnerDiscovery.
+// +kubebuilder:validation:XValidation:rule="!has(self.rules.Offer) && !has(self.rules.Agreement)",message="PartnerDiscovery status rules must all be Set rules"
+type PartnerDiscoveryStatus struct {
 	// LatestVersionId is the host-provided identifier of the latest available version.
 	// +kubebuilder:validation:MinLength=1
 	LatestVersionId string `json:"latestVersionId,omitempty"`
@@ -137,7 +137,7 @@ type ResourceDiscoveryStatus struct {
 
 	// +kubebuilder:validation:Enum=FAILED;TEMPORARY_FAILURE;AVAILABLE;LOCKED;NOT_AVAILABLE
 	// State of the resource discovery.
-	State ResourceDiscoveryState `json:"state,omitempty"`
+	State PartnerDiscoveryState `json:"state,omitempty"`
 
 	// +kubebuilder:validation:Required
 	// +kubebuilder:default={}
@@ -206,35 +206,35 @@ type ProvidedRegionFeatures struct {
 // +kubebuilder:printcolumn:name="VERSION POLICY ID",type=string,JSONPath=".status.latestVersionId"
 // +kubebuilder:printcolumn:name="STATUS",type=string,JSONPath=".status.state"
 
-// ResourceDiscovery is the Schema for the resourcediscoveries API
-type ResourceDiscovery struct {
+// PartnerDiscovery is the Schema for the partnerdiscoveries API
+type PartnerDiscovery struct {
 	metav1.TypeMeta `json:",inline"`
 
 	// metadata is a standard object metadata
 	// +optional
 	metav1.ObjectMeta `json:"metadata,omitzero"`
 
-	// spec defines the desired state of ResourceDiscovery
+	// spec defines the desired state of PartnerDiscovery
 	// +required
-	Spec ResourceDiscoverySpec `json:"spec"`
+	Spec PartnerDiscoverySpec `json:"spec"`
 
-	// status defines the observed state of ResourceDiscovery
+	// status defines the observed state of PartnerDiscovery
 	// +optional
-	Status ResourceDiscoveryStatus `json:"status,omitzero"`
+	Status PartnerDiscoveryStatus `json:"status,omitzero"`
 }
 
 // +kubebuilder:object:root=true
 
-// ResourceDiscoveryList contains a list of ResourceDiscovery
-type ResourceDiscoveryList struct {
+// PartnerDiscoveryList contains a list of PartnerDiscovery
+type PartnerDiscoveryList struct {
 	metav1.TypeMeta `json:",inline"`
 	metav1.ListMeta `json:"metadata,omitzero"`
-	Items           []ResourceDiscovery `json:"items"`
+	Items           []PartnerDiscovery `json:"items"`
 }
 
 func init() {
 	SchemeBuilder.Register(func(s *runtime.Scheme) error {
-		s.AddKnownTypes(SchemeGroupVersion, &ResourceDiscovery{}, &ResourceDiscoveryList{})
+		s.AddKnownTypes(SchemeGroupVersion, &PartnerDiscovery{}, &PartnerDiscoveryList{})
 		return nil
 	})
 }

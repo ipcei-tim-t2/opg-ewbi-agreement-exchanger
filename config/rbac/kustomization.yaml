@@ -27,8 +27,8 @@ resources:
 - federationagreement_admin_role.yaml
 - federationagreement_editor_role.yaml
 - federationagreement_viewer_role.yaml
-- resourcediscovery_admin_role.yaml
-- resourcediscovery_editor_role.yaml
-- resourcediscovery_viewer_role.yaml
+- partnerdiscovery_admin_role.yaml
+- partnerdiscovery_editor_role.yaml
+- partnerdiscovery_viewer_role.yaml
 - host_delete_protection_policy.yaml
 

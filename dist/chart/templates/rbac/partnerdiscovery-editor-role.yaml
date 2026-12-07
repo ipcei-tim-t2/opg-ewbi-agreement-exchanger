@@ -7,13 +7,13 @@ metadata:
     app.kubernetes.io/name: {{ include "opg-ewbi-agreement-exchanger.name" . }}
     helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version | replace "+" "_" }}
     app.kubernetes.io/instance: {{ .Release.Name }}
-  name: {{ include "opg-ewbi-agreement-exchanger.resourceName" (dict "suffix" (printf "%s-%s" "resourcediscovery-editor-role" $.Release.Namespace) "context" $) }}
+  name: {{ include "opg-ewbi-agreement-exchanger.resourceName" (dict "suffix" (printf "%s-%s" "partnerdiscovery-editor-role" $.Release.Namespace) "context" $) }}
   namespace: {{ .Release.Namespace }}
 rules:
 - apiGroups:
   - policy.opg.ewbi.katalis.com
   resources:
-  - resourcediscoveries
+  - partnerdiscoveries
   verbs:
   - create
   - delete
@@ -25,7 +25,7 @@ rules:
 - apiGroups:
   - policy.opg.ewbi.katalis.com
   resources:
-  - resourcediscoveries/status
+  - partnerdiscoveries/status
   verbs:
   - get
 {{- end }}

@@ -58,12 +58,12 @@ spec:
             description: spec defines the desired state of FederationAgreement
             properties:
               latestVersionId:
-                description: LatestVersionId identifies the latest available ResourceDiscovery
+                description: LatestVersionId identifies the latest available PartnerDiscovery
                   version.
                 minLength: 1
                 type: string
               preAgreementContextId:
-                description: PreAgreementContextId identifies the ResourceDiscovery
+                description: PreAgreementContextId identifies the PartnerDiscovery
                   context this agreement belongs to.
                 minLength: 1
                 type: string
@@ -104,16 +104,16 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.22.0
-  name: resourcediscoveries.policy.opg.ewbi.katalis.com
+  name: partnerdiscoveries.policy.opg.ewbi.katalis.com
 spec:
   group: policy.opg.ewbi.katalis.com
   names:
-    kind: ResourceDiscovery
-    listKind: ResourceDiscoveryList
-    plural: resourcediscoveries
+    kind: PartnerDiscovery
+    listKind: PartnerDiscoveryList
+    plural: partnerdiscoveries
     shortNames:
     - discovery
-    singular: resourcediscovery
+    singular: partnerdiscovery
   scope: Namespaced
   versions:
   - additionalPrinterColumns:
@@ -126,7 +126,7 @@ spec:
     name: v1alpha1
     schema:
       openAPIV3Schema:
-        description: ResourceDiscovery is the Schema for the resourcediscoveries API
+        description: PartnerDiscovery is the Schema for the partnerdiscoveries API
         properties:
           apiVersion:
             description: |-
@@ -146,7 +146,7 @@ spec:
           metadata:
             type: object
           spec:
-            description: spec defines the desired state of ResourceDiscovery
+            description: spec defines the desired state of PartnerDiscovery
             properties:
               federationData:
                 properties:
@@ -238,7 +238,7 @@ spec:
             - federationData
             type: object
           status:
-            description: status defines the observed state of ResourceDiscovery
+            description: status defines the observed state of PartnerDiscovery
             properties:
               latestVersionId:
                 description: LatestVersionId is the host-provided identifier of the
@@ -666,7 +666,7 @@ spec:
             - rules
             type: object
             x-kubernetes-validations:
-            - message: ResourceDiscovery status rules must all be Set rules
+            - message: PartnerDiscovery status rules must all be Set rules
               rule: '!has(self.rules.Offer) && !has(self.rules.Agreement)'
         required:
         - spec
@@ -806,19 +806,19 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: kustomize
     app.kubernetes.io/name: opg-ewbi-agreement-exchanger
-  name: opg-ewbi-agreement-exchanger-resourcediscovery-admin-role
+  name: opg-ewbi-agreement-exchanger-partnerdiscovery-admin-role
   namespace: opg-ewbi-agreement-exchanger-system
 rules:
 - apiGroups:
   - policy.opg.ewbi.katalis.com
   resources:
-  - resourcediscoveries
+  - partnerdiscoveries
   verbs:
   - '*'
 - apiGroups:
   - policy.opg.ewbi.katalis.com
   resources:
-  - resourcediscoveries/status
+  - partnerdiscoveries/status
   verbs:
   - get
 ---
@@ -828,13 +828,13 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: kustomize
     app.kubernetes.io/name: opg-ewbi-agreement-exchanger
-  name: opg-ewbi-agreement-exchanger-resourcediscovery-editor-role
+  name: opg-ewbi-agreement-exchanger-partnerdiscovery-editor-role
   namespace: opg-ewbi-agreement-exchanger-system
 rules:
 - apiGroups:
   - policy.opg.ewbi.katalis.com
   resources:
-  - resourcediscoveries
+  - partnerdiscoveries
   verbs:
   - create
   - delete
@@ -846,7 +846,7 @@ rules:
 - apiGroups:
   - policy.opg.ewbi.katalis.com
   resources:
-  - resourcediscoveries/status
+  - partnerdiscoveries/status
   verbs:
   - get
 ---
@@ -856,13 +856,13 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: kustomize
     app.kubernetes.io/name: opg-ewbi-agreement-exchanger
-  name: opg-ewbi-agreement-exchanger-resourcediscovery-viewer-role
+  name: opg-ewbi-agreement-exchanger-partnerdiscovery-viewer-role
   namespace: opg-ewbi-agreement-exchanger-system
 rules:
 - apiGroups:
   - policy.opg.ewbi.katalis.com
   resources:
-  - resourcediscoveries
+  - partnerdiscoveries
   verbs:
   - get
   - list
@@ -870,7 +870,7 @@ rules:
 - apiGroups:
   - policy.opg.ewbi.katalis.com
   resources:
-  - resourcediscoveries/status
+  - partnerdiscoveries/status
   verbs:
   - get
 ---
@@ -910,21 +910,21 @@ rules:
   - policy.opg.ewbi.katalis.com
   resources:
   - federationagreements
-  - resourcediscoveries
+  - partnerdiscoveries
   verbs:
   - '*'
 - apiGroups:
   - policy.opg.ewbi.katalis.com
   resources:
   - federationagreements/finalizers
-  - resourcediscoveries/finalizers
+  - partnerdiscoveries/finalizers
   verbs:
   - update
 - apiGroups:
   - policy.opg.ewbi.katalis.com
   resources:
   - federationagreements/status
-  - resourcediscoveries/status
+  - partnerdiscoveries/status
   verbs:
   - get
   - patch
@@ -1145,12 +1145,12 @@ spec:
       - DELETE
       resources:
       - federationagreements
-      - resourcediscoveries
+      - partnerdiscoveries
   validations:
   - expression: |-
       !(
 
-        request.resource.resource == "resourcediscoveries"
+        request.resource.resource == "partnerdiscoveries"
           ? (has(oldObject.spec.federationData) &&
              has(oldObject.spec.federationData.relationType) &&
              oldObject.spec.federationData.relationType == "HOST")
@@ -1158,7 +1158,7 @@ spec:
              has(oldObject.spec.relationType) &&
              oldObject.spec.relationType == "HOST")
       )
-    messageExpression: '"deletion of HOST-relation FederationAgreement and ResourceDiscovery
+    messageExpression: '"deletion of HOST-relation FederationAgreement and PartnerDiscovery
       resources is prohibited"'
 ---
 apiVersion: admissionregistration.k8s.io/v1

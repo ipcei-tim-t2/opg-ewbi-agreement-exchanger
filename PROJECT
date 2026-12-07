@@ -19,7 +19,7 @@ resources:
   controller: true
   domain: opg.ewbi.katalis.com
   group: policy
-  kind: ResourceDiscovery
+  kind: PartnerDiscovery
   path: github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/api/operator/v1alpha1
   version: v1alpha1
 - api:

@@ -160,7 +160,7 @@ Exec the tests. The samples are already configured for this scenario in the [sam
 Apply each sample to the `guest` namespace:
 
 ```sh
-kubectl apply -f config/samples/policy_v1alpha1_resourcediscovery.yaml
+kubectl apply -f config/samples/policy_v1alpha1_partnerdiscovery.yaml
 kubectl apply -f config/samples/policy_v1alpha1_federationagreement.yaml
 ```
 
@@ -168,7 +168,7 @@ kubectl apply -f config/samples/policy_v1alpha1_federationagreement.yaml
 
 Remove the resources:
 ```sh
-kubectl -n guest delete resourcediscovery,federationagreement --all
+kubectl -n guest delete partnerdiscovery,federationagreement --all
 ```
 
 Uninstall both Helm releases:

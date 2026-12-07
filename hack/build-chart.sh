@@ -13,9 +13,9 @@ CHART_DIR="$ROOT_DIR/dist/chart"
 VALUES="$CHART_DIR/values.yaml"
 MANAGER="$CHART_DIR/templates/manager/manager.yaml"
 FEDERATIONAGREEMENTS="$CHART_DIR/templates/crd/federationagreements.policy.opg.ewbi.katalis.com.yaml"
-RESOURCEDISCOVERIES="$CHART_DIR/templates/crd/resourcediscoveries.policy.opg.ewbi.katalis.com.yaml"
+PARTNERDISCOVERIES="$CHART_DIR/templates/crd/partnerdiscoveries.policy.opg.ewbi.katalis.com.yaml"
 
-for file in "$VALUES" "$MANAGER" "$FEDERATIONAGREEMENTS" "$RESOURCEDISCOVERIES"; do
+for file in "$VALUES" "$MANAGER" "$FEDERATIONAGREEMENTS" "$PARTNERDISCOVERIES"; do
   if [[ ! -f "$file" ]]; then
     echo "Missing generated chart file: $file" >&2
     exit 1
@@ -58,4 +58,4 @@ fi
 grep -Fqx 'fullnameOverride: katalis-fm-ewbi' "$VALUES"
 grep -Fq '"suffix" "operator-agreement" "context" $' "$MANAGER"
 grep -Fxq '    - agreement' "$FEDERATIONAGREEMENTS"
-grep -Fxq '    - discovery' "$RESOURCEDISCOVERIES"
+grep -Fxq '    - discovery' "$PARTNERDISCOVERIES"

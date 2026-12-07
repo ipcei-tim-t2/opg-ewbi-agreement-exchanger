@@ -7,16 +7,16 @@ metadata:
     "helm.sh/resource-policy": keep
     {{- end }}
     controller-gen.kubebuilder.io/version: v0.22.0
-  name: resourcediscoveries.policy.opg.ewbi.katalis.com
+  name: partnerdiscoveries.policy.opg.ewbi.katalis.com
 spec:
   group: policy.opg.ewbi.katalis.com
   names:
-    kind: ResourceDiscovery
-    listKind: ResourceDiscoveryList
-    plural: resourcediscoveries
+    kind: PartnerDiscovery
+    listKind: PartnerDiscoveryList
+    plural: partnerdiscoveries
     shortNames:
     - discovery
-    singular: resourcediscovery
+    singular: partnerdiscovery
   scope: Namespaced
   versions:
   - additionalPrinterColumns:
@@ -29,7 +29,7 @@ spec:
     name: v1alpha1
     schema:
       openAPIV3Schema:
-        description: ResourceDiscovery is the Schema for the resourcediscoveries API
+        description: PartnerDiscovery is the Schema for the partnerdiscoveries API
         properties:
           apiVersion:
             description: |-
@@ -49,7 +49,7 @@ spec:
           metadata:
             type: object
           spec:
-            description: spec defines the desired state of ResourceDiscovery
+            description: spec defines the desired state of PartnerDiscovery
             properties:
               federationData:
                 properties:
@@ -141,7 +141,7 @@ spec:
             - federationData
             type: object
           status:
-            description: status defines the observed state of ResourceDiscovery
+            description: status defines the observed state of PartnerDiscovery
             properties:
               latestVersionId:
                 description: LatestVersionId is the host-provided identifier of the
@@ -569,7 +569,7 @@ spec:
             - rules
             type: object
             x-kubernetes-validations:
-            - message: ResourceDiscovery status rules must all be Set rules
+            - message: PartnerDiscovery status rules must all be Set rules
               rule: '!has(self.rules.Offer) && !has(self.rules.Agreement)'
         required:
         - spec

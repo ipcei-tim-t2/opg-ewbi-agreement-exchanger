@@ -4,7 +4,7 @@ The Agreement Exchanger is a Katalis component for the pre-federation phase, whe
 
 ## Description
 
-This Kubernetes operator manages federation agreements and resource discovery between Guest and Host partners. It provides the resources and reconciliation needed to agree on a contract before a federation begins.
+This Kubernetes operator manages federation agreements and partner discovery between Guest and Host partners. It provides the resources and reconciliation needed to agree on a contract before a federation begins.
 
 ## Structure
 

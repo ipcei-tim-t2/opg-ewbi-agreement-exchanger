@@ -18,12 +18,12 @@ spec:
       - DELETE
       resources:
       - federationagreements
-      - resourcediscoveries
+      - partnerdiscoveries
   validations:
   - expression: |-
       !(
 
-        request.resource.resource == "resourcediscoveries"
+        request.resource.resource == "partnerdiscoveries"
           ? (has(oldObject.spec.federationData) &&
              has(oldObject.spec.federationData.relationType) &&
              oldObject.spec.federationData.relationType == "HOST")
@@ -31,5 +31,5 @@ spec:
              has(oldObject.spec.relationType) &&
              oldObject.spec.relationType == "HOST")
       )
-    messageExpression: '"deletion of HOST-relation FederationAgreement and ResourceDiscovery
+    messageExpression: '"deletion of HOST-relation FederationAgreement and PartnerDiscovery
       resources is prohibited"'

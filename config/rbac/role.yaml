@@ -35,21 +35,21 @@ rules:
   - policy.opg.ewbi.katalis.com
   resources:
   - federationagreements
-  - resourcediscoveries
+  - partnerdiscoveries
   verbs:
   - '*'
 - apiGroups:
   - policy.opg.ewbi.katalis.com
   resources:
   - federationagreements/finalizers
-  - resourcediscoveries/finalizers
+  - partnerdiscoveries/finalizers
   verbs:
   - update
 - apiGroups:
   - policy.opg.ewbi.katalis.com
   resources:
   - federationagreements/status
-  - resourcediscoveries/status
+  - partnerdiscoveries/status
   verbs:
   - get
   - patch

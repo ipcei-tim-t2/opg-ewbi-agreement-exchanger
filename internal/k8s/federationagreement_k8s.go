@@ -33,10 +33,10 @@ type FederationAgreementReconciler struct {
 }
 
 // CreateFederationAgreement builds the host copy and applies it to the remote cluster.
-func (r *FederationAgreementReconciler) CreateFederationAgreement(ctx context.Context, agreement *ewbiv1alpha1.FederationAgreement, discovery *ewbiv1alpha1.ResourceDiscovery) error {
+func (r *FederationAgreementReconciler) CreateFederationAgreement(ctx context.Context, agreement *ewbiv1alpha1.FederationAgreement, discovery *ewbiv1alpha1.PartnerDiscovery) error {
 	options := discovery.Spec.FederationData.K8sOptions
 	if agreement.Spec.PreAgreementContextId != discovery.Status.PreAgreementContextId {
-		err := fmt.Errorf("FederationAgreement preAgreementContextId does not match ResourceDiscovery")
+		err := fmt.Errorf("FederationAgreement preAgreementContextId does not match PartnerDiscovery")
 		ctrl.Log.Error(err, "Cannot create host FederationAgreement",
 			"name", agreement.Name, "namespace", agreement.Namespace)
 		return err
@@ -63,7 +63,7 @@ func (r *FederationAgreementReconciler) CreateFederationAgreement(ctx context.Co
 }
 
 // UpdateFederationAgreementStatus reads the host copy and synchronizes its status to the guest.
-func (r *FederationAgreementReconciler) UpdateFederationAgreementStatus(ctx context.Context, agreement *ewbiv1alpha1.FederationAgreement, discovery *ewbiv1alpha1.ResourceDiscovery) error {
+func (r *FederationAgreementReconciler) UpdateFederationAgreementStatus(ctx context.Context, agreement *ewbiv1alpha1.FederationAgreement, discovery *ewbiv1alpha1.PartnerDiscovery) error {
 	options := discovery.Spec.FederationData.K8sOptions
 	hostAgreement := &ewbiv1alpha1.FederationAgreement{}
 	// A read error stops synchronization and is retried by the controller.
@@ -79,7 +79,7 @@ func (r *FederationAgreementReconciler) UpdateFederationAgreementStatus(ctx cont
 }
 
 // DeleteFederationAgreement removes the host copy associated with the guest from the remote cluster.
-func (r *FederationAgreementReconciler) DeleteFederationAgreement(ctx context.Context, agreement *ewbiv1alpha1.FederationAgreement, discovery *ewbiv1alpha1.ResourceDiscovery) error {
+func (r *FederationAgreementReconciler) DeleteFederationAgreement(ctx context.Context, agreement *ewbiv1alpha1.FederationAgreement, discovery *ewbiv1alpha1.PartnerDiscovery) error {
 	options := discovery.Spec.FederationData.K8sOptions
 	return DeleteRemoteResource(
 		ctx, r.Client, r.Scheme, options,

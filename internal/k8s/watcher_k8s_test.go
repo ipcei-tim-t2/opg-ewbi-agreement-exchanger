@@ -22,11 +22,11 @@ func TestRemoteResourceWatcherEmitsOnlyOnStatusChanges(t *testing.T) {
 	gvr := schema.GroupVersionResource{
 		Group:    "example.test",
 		Version:  "v1",
-		Resource: "resourcediscoveries",
+		Resource: "partnerdiscoveries",
 	}
 	remoteResource := &unstructured.Unstructured{Object: map[string]interface{}{
 		"apiVersion": "example.test/v1",
-		"kind":       "ResourceDiscovery",
+		"kind":       "PartnerDiscovery",
 		"metadata": map[string]interface{}{
 			"name":      remoteName,
 			"namespace": remoteNamespace,

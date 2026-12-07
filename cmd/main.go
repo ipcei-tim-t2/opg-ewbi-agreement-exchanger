@@ -186,19 +186,19 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err := (&controller.ResourceDiscoveryReconciler{
+	if err := (&controller.PartnerDiscoveryReconciler{
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
-		K8sClient: &k8s.ResourceDiscoveryReconciler{
+		K8sClient: &k8s.PartnerDiscoveryReconciler{
 			Client: mgr.GetClient(),
 			Scheme: mgr.GetScheme(),
 		},
-		RestClient: &rest.ResourceDiscoveryReconciler{
+		RestClient: &rest.PartnerDiscoveryReconciler{
 			Client: mgr.GetClient(),
 			Scheme: mgr.GetScheme(),
 		},
 	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "Failed to create controller", "controller", "resourcediscovery")
+		setupLog.Error(err, "Failed to create controller", "controller", "partnerdiscovery")
 		os.Exit(1)
 	}
 	if err := (&controller.FederationAgreementReconciler{

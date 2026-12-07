@@ -38,11 +38,11 @@ import (
 // ExternalFederationAgreementClient abstracts the REST and remote-Kubernetes operations for a FederationAgreement.
 type ExternalFederationAgreementClient interface {
 	// CreateFederationAgreement creates or applies the HOST copy for a guest resource.
-	CreateFederationAgreement(context.Context, *policyv1alpha1.FederationAgreement, *policyv1alpha1.ResourceDiscovery) error
+	CreateFederationAgreement(context.Context, *policyv1alpha1.FederationAgreement, *policyv1alpha1.PartnerDiscovery) error
 	// DeleteFederationAgreement removes the HOST copy created for a guest resource.
-	DeleteFederationAgreement(context.Context, *policyv1alpha1.FederationAgreement, *policyv1alpha1.ResourceDiscovery) error
+	DeleteFederationAgreement(context.Context, *policyv1alpha1.FederationAgreement, *policyv1alpha1.PartnerDiscovery) error
 	// UpdateFederationAgreementStatus synchronizes status from the selected transport.
-	UpdateFederationAgreementStatus(context.Context, *policyv1alpha1.FederationAgreement, *policyv1alpha1.ResourceDiscovery) error
+	UpdateFederationAgreementStatus(context.Context, *policyv1alpha1.FederationAgreement, *policyv1alpha1.PartnerDiscovery) error
 }
 
 // FederationAgreementReconciler coordinates local and remote reconciliation of a FederationAgreement.
@@ -53,7 +53,7 @@ type FederationAgreementReconciler struct {
 	RestClient ExternalFederationAgreementClient
 }
 
-// getExternalClient selects the transport client indicated by the ResourceDiscovery.
+// getExternalClient selects the transport client indicated by the PartnerDiscovery.
 func (r *FederationAgreementReconciler) getExternalClient(isRest bool) ExternalFederationAgreementClient {
 	if isRest {
 		return r.RestClient
@@ -155,17 +155,17 @@ func (r *FederationAgreementReconciler) Reconcile(ctx context.Context, req ctrl.
 		agreement.Labels = make(map[string]string)
 	}
 
-	// Determine the role and find the ResourceDiscovery that owns the context.
-	isGuest := IsGuestResource(policyv1alpha1.ResourceDiscoveryRelation(agreement.Spec.RelationType))
+	// Determine the role and find the PartnerDiscovery that owns the context.
+	isGuest := IsGuestResource(policyv1alpha1.PartnerDiscoveryRelation(agreement.Spec.RelationType))
 
 	// Handle deletion
 	if !agreement.GetDeletionTimestamp().IsZero() {
 		if isGuest {
-			discovery, err := getResourceDiscovery(ctx, r.Client,
-				policyv1alpha1.ResourceDiscoveryRelation(agreement.Spec.RelationType),
+			discovery, err := getPartnerDiscovery(ctx, r.Client,
+				policyv1alpha1.PartnerDiscoveryRelation(agreement.Spec.RelationType),
 				agreement.Spec.LatestVersionId, agreement.Spec.PreAgreementContextId, agreement.Namespace)
 			if err != nil {
-				log.Error(err, ">>> [FederationAgreement] Should always have a parent ResourceDiscovery.",
+				log.Error(err, ">>> [FederationAgreement] Should always have a parent PartnerDiscovery.",
 					"name", agreement.Name, "namespace", agreement.Namespace,
 					"relationType", agreement.Spec.RelationType,
 					"latestVersionId", agreement.Spec.LatestVersionId,
@@ -208,11 +208,11 @@ func (r *FederationAgreementReconciler) Reconcile(ctx context.Context, req ctrl.
 		return ctrl.Result{}, err
 	}
 
-	discovery, err := getResourceDiscovery(ctx, r.Client,
-		policyv1alpha1.ResourceDiscoveryRelation(agreement.Spec.RelationType),
+	discovery, err := getPartnerDiscovery(ctx, r.Client,
+		policyv1alpha1.PartnerDiscoveryRelation(agreement.Spec.RelationType),
 		agreement.Spec.LatestVersionId, agreement.Spec.PreAgreementContextId, agreement.Namespace)
 	if err != nil {
-		log.Error(err, ">>> [FederationAgreement] Should always have a parent ResourceDiscovery.",
+		log.Error(err, ">>> [FederationAgreement] Should always have a parent PartnerDiscovery.",
 			"name", agreement.Name, "namespace", agreement.Namespace,
 			"relationType", agreement.Spec.RelationType,
 			"latestVersionId", agreement.Spec.LatestVersionId,
@@ -221,8 +221,8 @@ func (r *FederationAgreementReconciler) Reconcile(ctx context.Context, req ctrl.
 	}
 	isRest := IsRestTechnology(discovery.Spec.FederationData.TechnologyType)
 	extClient := r.getExternalClient(isRest)
-	// Pause operations until the parent ResourceDiscovery is available.
-	if !checkResourceDiscoveryState(discovery, agreement.Name, agreement.Namespace) {
+	// Pause operations until the parent PartnerDiscovery is available.
+	if !checkPartnerDiscoveryState(discovery, agreement.Name, agreement.Namespace) {
 		return ctrl.Result{}, nil
 	}
 
@@ -321,8 +321,8 @@ func ensureUniquePreAgreementContext(ctx context.Context, c client.Client, agree
 	return nil
 }
 
-func getResourceDiscovery(ctx context.Context, c client.Client, relation policyv1alpha1.ResourceDiscoveryRelation, latestVersionID, preAgreementContextID, namespace string) (*policyv1alpha1.ResourceDiscovery, error) {
-	var discoveries policyv1alpha1.ResourceDiscoveryList
+func getPartnerDiscovery(ctx context.Context, c client.Client, relation policyv1alpha1.PartnerDiscoveryRelation, latestVersionID, preAgreementContextID, namespace string) (*policyv1alpha1.PartnerDiscovery, error) {
+	var discoveries policyv1alpha1.PartnerDiscoveryList
 	if err := c.List(ctx, &discoveries, client.InNamespace(namespace)); err != nil {
 		return nil, err
 	}
@@ -335,13 +335,13 @@ func getResourceDiscovery(ctx context.Context, c client.Client, relation policyv
 			return discovery, nil
 		}
 	}
-	return nil, errors.New("no ResourceDiscovery found for the specified relationType, latestVersionId, and preAgreementContextId")
+	return nil, errors.New("no PartnerDiscovery found for the specified relationType, latestVersionId, and preAgreementContextId")
 }
 
-func checkResourceDiscoveryState(discovery *policyv1alpha1.ResourceDiscovery, name, namespace string) bool {
-	if discovery.Status.State != policyv1alpha1.ResourceDiscoveryStateAvailable {
-		ctrl.Log.Info(">>> [FederationAgreement] Waiting for ResourceDiscovery to become AVAILABLE.",
-			"name", name, "namespace", namespace, "resourceDiscovery", discovery.Name, "state", discovery.Status.State)
+func checkPartnerDiscoveryState(discovery *policyv1alpha1.PartnerDiscovery, name, namespace string) bool {
+	if discovery.Status.State != policyv1alpha1.PartnerDiscoveryStateAvailable {
+		ctrl.Log.Info(">>> [FederationAgreement] Waiting for PartnerDiscovery to become AVAILABLE.",
+			"name", name, "namespace", namespace, "partnerDiscovery", discovery.Name, "state", discovery.Status.State)
 		return false
 	}
 	return true

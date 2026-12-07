@@ -53,15 +53,15 @@ var _ = Describe("FederationAgreement Controller", func() {
 			By("creating the custom resource for the Kind FederationAgreement")
 			err := k8sClient.Get(ctx, typeNamespacedName, federationagreement)
 			if err != nil && errors.IsNotFound(err) {
-				discovery := &policyv1alpha1.ResourceDiscovery{
+				discovery := &policyv1alpha1.PartnerDiscovery{
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "test-discovery",
 						Namespace: resourceNamespace,
 					},
-					Spec: policyv1alpha1.ResourceDiscoverySpec{
+					Spec: policyv1alpha1.PartnerDiscoverySpec{
 						FederationData: &policyv1alpha1.FederationData{
-							RelationType:       policyv1alpha1.ResourceDiscoveryRelationHost,
-							TechnologyType:     policyv1alpha1.ResourceDiscoveryTechnologyK8s,
+							RelationType:       policyv1alpha1.PartnerDiscoveryRelationHost,
+							TechnologyType:     policyv1alpha1.PartnerDiscoveryTechnologyK8s,
 							InitialDate:        metav1.Now(),
 							OrigOPFederationId: "test-federation",
 							OrigOPCountryCode:  "IT",
@@ -70,10 +70,10 @@ var _ = Describe("FederationAgreement Controller", func() {
 					},
 				}
 				Expect(k8sClient.Create(ctx, discovery)).To(Succeed())
-				discovery.Status = policyv1alpha1.ResourceDiscoveryStatus{
+				discovery.Status = policyv1alpha1.PartnerDiscoveryStatus{
 					LatestVersionId:       "version-a",
 					PreAgreementContextId: "context-a",
-					State:                 policyv1alpha1.ResourceDiscoveryStateAvailable,
+					State:                 policyv1alpha1.PartnerDiscoveryStateAvailable,
 				}
 				Expect(k8sClient.Status().Update(ctx, discovery)).To(Succeed())
 
@@ -102,8 +102,8 @@ var _ = Describe("FederationAgreement Controller", func() {
 			Expect(k8sClient.Delete(ctx, resource)).To(Succeed())
 		})
 		It("should successfully reconcile the resource", func() {
-			_, err := getResourceDiscovery(ctx, k8sClient,
-				policyv1alpha1.ResourceDiscoveryRelationHost, "version-a", "wrong-context", resourceNamespace)
+			_, err := getPartnerDiscovery(ctx, k8sClient,
+				policyv1alpha1.PartnerDiscoveryRelationHost, "version-a", "wrong-context", resourceNamespace)
 			Expect(err).To(HaveOccurred())
 
 			By("Reconciling the created resource")
@@ -131,7 +131,7 @@ var _ = Describe("FederationAgreement Controller", func() {
 			))
 		})
 		AfterEach(func() {
-			discovery := &policyv1alpha1.ResourceDiscovery{}
+			discovery := &policyv1alpha1.PartnerDiscovery{}
 			err := k8sClient.Get(ctx, types.NamespacedName{Name: "test-discovery", Namespace: resourceNamespace}, discovery)
 			if err == nil {
 				Expect(k8sClient.Delete(ctx, discovery)).To(Succeed())
