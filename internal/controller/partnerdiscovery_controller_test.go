@@ -167,8 +167,8 @@ func TestGuestPartnerDiscoveryDeletionPersistsFinalizerRemoval(t *testing.T) {
 
 	discovery := &policyv1alpha1.PartnerDiscovery{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:       "guest-discovery",
-			Namespace:  "guest",
+			Name:      "guest-discovery",
+			Namespace: "guest",
 			Finalizers: []string{policyv1alpha1.PartnerDiscoveryFinalizer},
 		},
 		Spec: policyv1alpha1.PartnerDiscoverySpec{
@@ -271,7 +271,7 @@ func TestGuestPartnerDiscoveryGetsResourceIDLabel(t *testing.T) {
 	}
 }
 
-func TestReconcilePreAgreementContextExpiry(t *testing.T) {
+func TestReconcileContextExpiry(t *testing.T) {
 	initialDate := metav1.NewTime(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC))
 	discovery := &policyv1alpha1.PartnerDiscovery{
 		Spec: policyv1alpha1.PartnerDiscoverySpec{
@@ -284,45 +284,45 @@ func TestReconcilePreAgreementContextExpiry(t *testing.T) {
 
 	initialRenewal := metav1.NewTime(initialDate.Add(7*24*time.Hour - time.Hour))
 	initialExpiry := metav1.NewTime(initialDate.Add(7 * 24 * time.Hour))
-	requeueAfter, ok := reconcilePreAgreementContextExpiry(discovery, initialDate.Time)
+	requeueAfter, ok := reconcileContextExpiry(discovery, initialDate.Time)
 	if !ok {
 		t.Fatal("initializing expiry returned false")
 	}
-	if !discovery.Status.PreAgreementContextRenewalDate.Equal(&initialRenewal) {
-		t.Fatalf("renewal date = %s, want %s", discovery.Status.PreAgreementContextRenewalDate, initialRenewal)
+	if !discovery.Status.ContextRenewalDate.Equal(&initialRenewal) {
+		t.Fatalf("renewal date = %s, want %s", discovery.Status.ContextRenewalDate, initialRenewal)
 	}
-	if !discovery.Status.PreAgreementContextExpiryDate.Equal(&initialExpiry) {
-		t.Fatalf("expiry date = %s, want %s", discovery.Status.PreAgreementContextExpiryDate, initialExpiry)
+	if !discovery.Status.ContextExpiryDate.Equal(&initialExpiry) {
+		t.Fatalf("expiry date = %s, want %s", discovery.Status.ContextExpiryDate, initialExpiry)
 	}
 	if want := initialRenewal.Sub(initialDate.Time) + time.Second; requeueAfter != want {
 		t.Fatalf("requeue after = %s, want %s", requeueAfter, want)
 	}
 
 	renewalTime := initialRenewal.Add(time.Second)
-	requeueAfter, ok = reconcilePreAgreementContextExpiry(discovery, renewalTime)
+	requeueAfter, ok = reconcileContextExpiry(discovery, renewalTime)
 	if !ok {
 		t.Fatal("applying automatic renewal returned false")
 	}
 	renewedExpiry := metav1.NewTime(initialRenewal.Add(7 * 24 * time.Hour))
-	if !discovery.Status.PreAgreementContextExpiryDate.Equal(&renewedExpiry) {
-		t.Fatalf("renewed expiry = %s, want %s", discovery.Status.PreAgreementContextExpiryDate, renewedExpiry)
+	if !discovery.Status.ContextExpiryDate.Equal(&renewedExpiry) {
+		t.Fatalf("renewed expiry = %s, want %s", discovery.Status.ContextExpiryDate, renewedExpiry)
 	}
-	if !discovery.Status.PreAgreementContextRenewalDate.IsZero() {
-		t.Fatalf("renewal date = %s, want zero after one-time renewal", discovery.Status.PreAgreementContextRenewalDate)
+	if !discovery.Status.ContextRenewalDate.IsZero() {
+		t.Fatalf("renewal date = %s, want zero after one-time renewal", discovery.Status.ContextRenewalDate)
 	}
 	if want := renewedExpiry.Sub(renewalTime) + time.Second; requeueAfter != want {
 		t.Fatalf("requeue after renewal = %s, want %s", requeueAfter, want)
 	}
 
-	requeueAfter, ok = reconcilePreAgreementContextExpiry(discovery, renewedExpiry.Add(time.Second))
+	requeueAfter, ok = reconcileContextExpiry(discovery, renewedExpiry.Add(time.Second))
 	if !ok {
 		t.Fatal("locking expired context returned false")
 	}
 	if discovery.Status.State != policyv1alpha1.PartnerDiscoveryStateLocked {
 		t.Fatalf("state = %q, want %q", discovery.Status.State, policyv1alpha1.PartnerDiscoveryStateLocked)
 	}
-	if !discovery.Status.PreAgreementContextExpiryDate.IsZero() {
-		t.Fatalf("expiry date = %s, want zero after lock", discovery.Status.PreAgreementContextExpiryDate)
+	if !discovery.Status.ContextExpiryDate.IsZero() {
+		t.Fatalf("expiry date = %s, want zero after lock", discovery.Status.ContextExpiryDate)
 	}
 	if requeueAfter != 0 {
 		t.Fatalf("requeue after lock = %s, want 0", requeueAfter)
@@ -447,15 +447,15 @@ func TestHostManualRenewalReactivatesLockedContextWithoutChangingID(t *testing.T
 	now := time.Now()
 	wantMinExpiry := now.Add(7*24*time.Hour - time.Minute)
 	wantMaxExpiry := now.Add(7*24*time.Hour + time.Minute)
-	if got.Status.PreAgreementContextExpiryDate.Before(&metav1.Time{Time: wantMinExpiry}) ||
-		got.Status.PreAgreementContextExpiryDate.After(wantMaxExpiry) {
-		t.Fatalf("expiry date = %s, want about 7 days from host receipt", got.Status.PreAgreementContextExpiryDate)
+	if got.Status.ContextExpiryDate.Before(&metav1.Time{Time: wantMinExpiry}) ||
+		got.Status.ContextExpiryDate.After(wantMaxExpiry) {
+		t.Fatalf("expiry date = %s, want about 7 days from host receipt", got.Status.ContextExpiryDate)
 	}
 	wantMinRenewal := now.Add(7*24*time.Hour - time.Hour - time.Minute)
 	wantMaxRenewal := now.Add(7*24*time.Hour - time.Hour + time.Minute)
-	if got.Status.PreAgreementContextRenewalDate.Before(&metav1.Time{Time: wantMinRenewal}) ||
-		got.Status.PreAgreementContextRenewalDate.After(wantMaxRenewal) {
-		t.Fatalf("renewal date = %s, want about 1 hour before expiry", got.Status.PreAgreementContextRenewalDate)
+	if got.Status.ContextRenewalDate.Before(&metav1.Time{Time: wantMinRenewal}) ||
+		got.Status.ContextRenewalDate.After(wantMaxRenewal) {
+		t.Fatalf("renewal date = %s, want about 1 hour before expiry", got.Status.ContextRenewalDate)
 	}
 }
 
@@ -545,14 +545,14 @@ func TestAvailableGuestPartnerDiscoveryRestartsWatcherAndResetsAnnotation(t *tes
 	}
 }
 
-func TestReconcilePreAgreementContextExpiryReturnsFalseWithoutInitialDate(t *testing.T) {
+func TestReconcileContextExpiryReturnsFalseWithoutInitialDate(t *testing.T) {
 	discovery := &policyv1alpha1.PartnerDiscovery{
 		Spec: policyv1alpha1.PartnerDiscoverySpec{
 			FederationData: &policyv1alpha1.FederationData{},
 		},
 	}
 
-	if _, ok := reconcilePreAgreementContextExpiry(discovery, time.Now()); ok {
+	if _, ok := reconcileContextExpiry(discovery, time.Now()); ok {
 		t.Fatal("expected false when InitialDate is missing")
 	}
 }

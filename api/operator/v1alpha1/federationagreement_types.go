@@ -45,8 +45,8 @@ const (
 
 // FederationAgreementSpec defines the desired state of FederationAgreement
 type FederationAgreementSpec struct {
-	// +kubebuilder:validation:Enum=HOST;GUEST
 	// Relation type of the operator in the federation.
+	// +kubebuilder:validation:Enum=HOST;GUEST
 	RelationType FederationAgreementRelation `json:"relationType"`
 
 	// LatestVersionId identifies the latest available PartnerDiscovery version.
@@ -62,8 +62,8 @@ type FederationAgreementSpec struct {
 
 // FederationAgreementStatus defines the observed state of FederationAgreement.
 type FederationAgreementStatus struct {
-	// +kubebuilder:validation:Enum=FAILED;TEMPORARY_FAILURE;AVAILABLE;LOCKED;NOT_AVAILABLE
 	// State of the federation agreement.
+	// +kubebuilder:validation:Enum=FAILED;TEMPORARY_FAILURE;AVAILABLE;LOCKED;NOT_AVAILABLE
 	State FederationAgreementState `json:"state,omitempty"`
 }
 
