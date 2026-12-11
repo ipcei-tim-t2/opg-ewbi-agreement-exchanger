@@ -37,10 +37,10 @@ import (
 )
 
 const (
-	// preAgreementContextLifetime defines the duration for which a pre-agreement context remains valid before it expires.
-	preAgreementContextLifetime = 7 * 24 * time.Hour
+	// contextLifetime defines the duration for which a context remains valid before it expires.
+	contextLifetime = 7 * 24 * time.Hour
 	// The renewal lead time is set to one hour before the expiry date.
-	preAgreementContextRenewalLead = time.Hour
+	contextRenewalLead = time.Hour
 )
 
 // ExternalPartnerDiscoveryClient abstracts the REST and remote-Kubernetes operations for a PartnerDiscovery.
@@ -200,19 +200,16 @@ func (r *PartnerDiscoveryReconciler) Reconcile(ctx context.Context, req ctrl.Req
 	isNewDiscovery := discovery.Status.State == ""
 	if !isGuest {
 		// Host PartnerDiscovery handling
-		if discovery.Status.PreAgreementContextId == "" {
-			// Generate a unique PreAgreementContextId based on the federation data.
-			discovery.Status.PreAgreementContextId = uuid.NewSHA1(uuid.Nil, []byte(
-				federationData.OrigOPFederationId+
-					strconv.FormatInt(federationData.InitialDate.UnixMilli(), 10)+
-					federationData.OrigOPCountryCode,
-			)).String()
-		}
 		if isNewDiscovery {
+			if discovery.Status.BypassNegotiation == "" {
+				if federationData.PolicyId == "" {
+					discovery.Status.BypassNegotiation = policyv1alpha1.PartnerDiscoveryBypassNegotiationDenied
+				} else {
+					discovery.Status.BypassNegotiation = policyv1alpha1.PartnerDiscoveryBypassNegotiationPending
+				}
+			}
 			discovery.Labels[policyv1alpha1.PartnerDiscoveryIdLabel] = "discovery-" +
 				uuid.NewSHA1(uuid.Nil, []byte(federationData.OrigOPFederationId+federationData.OrigOPCountryCode)).String()
-			discovery.Status.State = policyv1alpha1.PartnerDiscoveryStateAvailable
-			log.Info(">>> [PartnerDiscovery] Initialized host state to AVAILABLE.", "name", discovery.Name, "namespace", discovery.Namespace)
 		} else {
 			// Callback for REST; K8s changes arrive through the remote watcher.
 			if isRest {
@@ -225,27 +222,87 @@ func (r *PartnerDiscoveryReconciler) Reconcile(ctx context.Context, req ctrl.Req
 				log.Info(">>> [PartnerDiscovery][K8s] Resource updated through the remote watcher.", "name", discovery.Name, "namespace", discovery.Namespace)
 			}
 		}
-		requeueAfter, ok := reconcilePreAgreementContextExpiry(&discovery, time.Now())
-		if !ok {
-			return ctrl.Result{}, nil
+		isBypassAccepted := discovery.Status.BypassNegotiation == policyv1alpha1.PartnerDiscoveryBypassNegotiationAccepted
+		if isBypassAccepted {
+			preAgreementContextId := discovery.Status.PreAgreementContextId
+			if preAgreementContextId == "" {
+				preAgreementContextId = uuid.NewSHA1(uuid.Nil, []byte(
+					federationData.OrigOPFederationId+
+						strconv.FormatInt(federationData.InitialDate.UnixMilli(), 10)+
+						federationData.OrigOPCountryCode,
+				)).String()
+			}
+			if discovery.Status.AgreementContextId == "" {
+				discovery.Status.AgreementContextId = uuid.NewSHA1(uuid.Nil, []byte(preAgreementContextId)).String()
+			} 
+			discovery.Status.PreAgreementContextId = ""
+			// discovery.Status.Regions = nil
+			// discovery.Status.Rules = policyv1alpha1.PolicyKinds{}
 		}
-		if discovery.Annotations[policyv1alpha1.PartnerDiscoveryRenewalAnnotation] == "required" {
-			if discovery.Status.State == policyv1alpha1.PartnerDiscoveryStateLocked {
-				now := time.Now()
+		hasRegions := len(discovery.Status.Regions) > 0
+		if isBypassAccepted {
+			if isNewDiscovery || discovery.Status.State == policyv1alpha1.PartnerDiscoveryStatePending {
 				discovery.Status.State = policyv1alpha1.PartnerDiscoveryStateAvailable
-				discovery.Status.PreAgreementContextExpiryDate = metav1.NewTime(now.Add(preAgreementContextLifetime))
-				discovery.Status.PreAgreementContextRenewalDate = metav1.NewTime(now.Add(preAgreementContextLifetime - preAgreementContextRenewalLead))
-				requeueAfter, ok = reconcilePreAgreementContextExpiry(&discovery, now)
-				if !ok {
-					return ctrl.Result{}, nil
-				}
-				log.Info(">>> [PartnerDiscovery] Accepted manual renewal and reactivated the context.",
-					"name", discovery.Name, "namespace", discovery.Namespace)
-			} else {
-				log.Info(">>> [PartnerDiscovery] Cleared manual renewal request because the context is not locked.",
+				log.Info(">>> [PartnerDiscovery] Set host state to AVAILABLE after bypass negotiation was accepted.",
 					"name", discovery.Name, "namespace", discovery.Namespace)
 			}
-			discovery.Annotations[policyv1alpha1.PartnerDiscoveryRenewalAnnotation] = "not-required"
+		} else if !hasRegions {
+			if discovery.Status.State != policyv1alpha1.PartnerDiscoveryStatePending {
+				discovery.Status.State = policyv1alpha1.PartnerDiscoveryStatePending
+				log.Info(">>> [PartnerDiscovery] Set host state to PENDING because no regions are configured.",
+					"name", discovery.Name, "namespace", discovery.Namespace)
+			}
+		} else if discovery.Status.State == policyv1alpha1.PartnerDiscoveryStatePending {
+			discovery.Status.State = policyv1alpha1.PartnerDiscoveryStateAvailable
+			log.Info(">>> [PartnerDiscovery] Set host state to AVAILABLE after regions were configured.",
+				"name", discovery.Name, "namespace", discovery.Namespace)
+		} else if isNewDiscovery {
+			discovery.Status.State = policyv1alpha1.PartnerDiscoveryStateAvailable
+			log.Info(">>> [PartnerDiscovery] Initialized host state to AVAILABLE.", "name", discovery.Name, "namespace", discovery.Namespace)
+		}
+		requeueAfter := time.Duration(0)
+		if discovery.Status.BypassNegotiation == policyv1alpha1.PartnerDiscoveryBypassNegotiationDenied ||
+			isBypassAccepted {
+			if discovery.Status.PreAgreementContextId == "" {
+				if !isBypassAccepted {
+					// Generate a unique PreAgreementContextId based on the federation data.
+					discovery.Status.PreAgreementContextId = uuid.NewSHA1(uuid.Nil, []byte(
+						federationData.OrigOPFederationId+
+							strconv.FormatInt(federationData.InitialDate.UnixMilli(), 10)+
+							federationData.OrigOPCountryCode,
+					)).String()
+				}
+			}
+			var ok bool
+			requeueAfter, ok = reconcileContextExpiry(&discovery, time.Now())
+			if !ok {
+				return ctrl.Result{}, nil
+			}
+			if discovery.Annotations[policyv1alpha1.PartnerDiscoveryRenewalAnnotation] == "required" {
+				if discovery.Status.State == policyv1alpha1.PartnerDiscoveryStateLocked {
+					now := time.Now()
+					discovery.Status.State = policyv1alpha1.PartnerDiscoveryStateAvailable
+					discovery.Status.ContextExpiryDate = metav1.NewTime(now.Add(contextLifetime))
+					discovery.Status.ContextRenewalDate = metav1.NewTime(now.Add(contextLifetime - contextRenewalLead))
+					requeueAfter, ok = reconcileContextExpiry(&discovery, now)
+					if !ok {
+						return ctrl.Result{}, nil
+					}
+					log.Info(">>> [PartnerDiscovery] Accepted manual renewal and reactivated the context.",
+						"name", discovery.Name, "namespace", discovery.Namespace)
+				} else {
+					log.Info(">>> [PartnerDiscovery] Cleared manual renewal request because the context is not locked.",
+						"name", discovery.Name, "namespace", discovery.Namespace)
+				}
+				discovery.Annotations[policyv1alpha1.PartnerDiscoveryRenewalAnnotation] = "not-required"
+			}
+		}
+		if !isBypassAccepted && !hasRegions {
+			if discovery.Status.State != policyv1alpha1.PartnerDiscoveryStatePending {
+				discovery.Status.State = policyv1alpha1.PartnerDiscoveryStatePending
+				log.Info(">>> [PartnerDiscovery] Set host state to PENDING because no regions are configured.",
+					"name", discovery.Name, "namespace", discovery.Namespace)
+			}
 		}
 		return ctrl.Result{RequeueAfter: requeueAfter}, nil
 	} else {
@@ -370,11 +427,11 @@ func (r *PartnerDiscoveryReconciler) forEachGuestFederationAgreement(
 	return nil
 }
 
-// reconcilePreAgreementContextExpiry updates the context expiry schedule and returns the next requeue delay.
-func reconcilePreAgreementContextExpiry(discovery *policyv1alpha1.PartnerDiscovery, now time.Time) (time.Duration, bool) {
+// reconcileContextExpiry updates the context expiry schedule and returns the next requeue delay.
+func reconcileContextExpiry(discovery *policyv1alpha1.PartnerDiscovery, now time.Time) (time.Duration, bool) {
 	// Require InitialDate as the reference for expiry and renewal calculations.
 	if discovery.Spec.FederationData.InitialDate.IsZero() {
-		ctrl.Log.Info("Cannot manage pre-agreement context expiry",
+		ctrl.Log.Info("Cannot manage context expiry",
 			"reason", "federationData.initialDate is required",
 			"name", discovery.Name, "namespace", discovery.Namespace)
 		return 0, false
@@ -386,17 +443,17 @@ func reconcilePreAgreementContextExpiry(discovery *policyv1alpha1.PartnerDiscove
 	}
 
 	// Initialize the seven-day expiry and the renewal one hour before it.
-	expiryDate := &discovery.Status.PreAgreementContextExpiryDate
-	renewalDate := &discovery.Status.PreAgreementContextRenewalDate
+	expiryDate := &discovery.Status.ContextExpiryDate
+	renewalDate := &discovery.Status.ContextRenewalDate
 	if expiryDate.IsZero() && renewalDate.IsZero() {
 		initialDate := discovery.Spec.FederationData.InitialDate.Time
-		*expiryDate = metav1.NewTime(initialDate.Add(preAgreementContextLifetime))
-		*renewalDate = metav1.NewTime(initialDate.Add(preAgreementContextLifetime - preAgreementContextRenewalLead))
+		*expiryDate = metav1.NewTime(initialDate.Add(contextLifetime))
+		*renewalDate = metav1.NewTime(initialDate.Add(contextLifetime - contextRenewalLead))
 	}
 
 	// Apply the one-time automatic renewal by extending expiry from its scheduled date.
 	if !renewalDate.IsZero() && !now.Before(renewalDate.Time) {
-		*expiryDate = metav1.NewTime(renewalDate.Add(preAgreementContextLifetime))
+		*expiryDate = metav1.NewTime(renewalDate.Add(contextLifetime))
 		*renewalDate = metav1.Time{}
 	}
 

@@ -24,6 +24,7 @@ import (
 type PartnerDiscoveryRelation string
 type PartnerDiscoveryTechnology string
 type PartnerDiscoveryState string
+type PartnerDiscoveryBypassNegotiation string
 
 const (
 	// finalizers
@@ -45,9 +46,15 @@ const (
 	// states
 	PartnerDiscoveryStateFailed           PartnerDiscoveryState = "FAILED"
 	PartnerDiscoveryStateTemporaryFailure PartnerDiscoveryState = "TEMPORARY_FAILURE"
+	PartnerDiscoveryStatePending          PartnerDiscoveryState = "PENDING"
 	PartnerDiscoveryStateAvailable        PartnerDiscoveryState = "AVAILABLE"
 	PartnerDiscoveryStateLocked           PartnerDiscoveryState = "LOCKED"
 	PartnerDiscoveryStateNotAvailable     PartnerDiscoveryState = "NOT_AVAILABLE"
+
+	// bypass negotiation states
+	PartnerDiscoveryBypassNegotiationPending  PartnerDiscoveryBypassNegotiation = "PENDING"
+	PartnerDiscoveryBypassNegotiationAccepted PartnerDiscoveryBypassNegotiation = "ACCEPTED"
+	PartnerDiscoveryBypassNegotiationDenied   PartnerDiscoveryBypassNegotiation = "DENIED"
 )
 
 // PartnerDiscoverySpec defines the desired state of PartnerDiscovery
@@ -75,6 +82,11 @@ type FederationData struct {
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:Format=date-time
 	InitialDate metav1.Time `json:"initialDate"`
+
+	// PolicyId optionally selects the policy-specific agreement context flow.
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9]*$`
+	PolicyId string `json:"policyId,omitempty"`
 
 	// Globally unique identifier allocated to an operator platform.
 	// +kubebuilder:validation:Optional
@@ -117,34 +129,39 @@ type K8sOptions struct {
 }
 
 // PartnerDiscoveryStatus defines the observed state of PartnerDiscovery.
-// +kubebuilder:validation:XValidation:rule="!has(self.rules.Offer) && !has(self.rules.Agreement)",message="PartnerDiscovery status rules must all be Set rules"
+// +kubebuilder:validation:XValidation:rule="!has(self.rules) || (!has(self.rules.Offer) && !has(self.rules.Agreement))",message="PartnerDiscovery status rules must all be Set rules"
 type PartnerDiscoveryStatus struct {
-	// LatestVersionId is the host-provided identifier of the latest available version.
-	// +kubebuilder:validation:MinLength=1
-	LatestVersionId string `json:"latestVersionId,omitempty"`
-
 	// PreAgreementContextId identifies the pre-agreement context provided by the host.
 	// +kubebuilder:validation:MinLength=1
 	PreAgreementContextId string `json:"preAgreementContextId,omitempty"`
 
-	// PreAgreementContextExpiryDate is the current expiry date of the pre-agreement context.
-	// +kubebuilder:validation:Format=date-time
-	PreAgreementContextExpiryDate metav1.Time `json:"preAgreementContextExpiryDate,omitempty"`
+	// AgreementContextId identifies the agreement context derived from the pre-agreement context.
+	// +kubebuilder:validation:MinLength=1
+	AgreementContextId string `json:"agreementContextId,omitempty"`
 
-	// PreAgreementContextRenewalDate is the one-time automatic renewal date.
+	// ContextExpiryDate is the current expiry date of the context.
 	// +kubebuilder:validation:Format=date-time
-	PreAgreementContextRenewalDate metav1.Time `json:"preAgreementContextRenewalDate,omitempty"`
+	ContextExpiryDate metav1.Time `json:"contextExpiryDate,omitzero"`
 
-	// +kubebuilder:validation:Enum=FAILED;TEMPORARY_FAILURE;AVAILABLE;LOCKED;NOT_AVAILABLE
+	// ContextRenewalDate is the one-time automatic renewal date.
+	// +kubebuilder:validation:Format=date-time
+	ContextRenewalDate metav1.Time `json:"contextRenewalDate,omitzero"`
+
 	// State of the resource discovery.
+	// +kubebuilder:validation:Enum=FAILED;TEMPORARY_FAILURE;PENDING;AVAILABLE;LOCKED;NOT_AVAILABLE
 	State PartnerDiscoveryState `json:"state,omitempty"`
 
-	// +kubebuilder:validation:Required
-	// +kubebuilder:default={}
-	Regions []Region `json:"regions"`
+	// LatestVersionId is the host-provided identifier of the latest available version.
+	// +kubebuilder:validation:MinLength=1
+	LatestVersionId string `json:"latestVersionId,omitempty"`
 
+	// BypassNegotiation records the result of bypassing negotiation.
+	// +kubebuilder:validation:Enum=PENDING;ACCEPTED;DENIED
 	// +kubebuilder:validation:Required
-	// +kubebuilder:default={}
+	BypassNegotiation PartnerDiscoveryBypassNegotiation `json:"bypassNegotiation"`
+
+	Regions []Region `json:"regions,omitempty"`
+
 	Rules PolicyKinds `json:"rules,omitzero"`
 }
 
@@ -154,7 +171,13 @@ type Region struct {
 	Name string `json:"name"`
 
 	// Country is the country where the region is located.
+	// +kubebuilder:validation:Required
 	Country string `json:"country"`
+
+	// RegionId is the unique identifier of the region.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9]+$`
+	RegionId string `json:"regionId"`
 
 	// Features contains region-specific properties.
 	// +kubebuilder:validation:Required
