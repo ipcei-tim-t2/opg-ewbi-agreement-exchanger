@@ -78,6 +78,11 @@ spec:
                       platform.
                     pattern: ^[A-Za-z0-9][A-Za-z0-9-]*$
                     type: string
+                  policyId:
+                    description: PolicyId optionally selects the policy-specific agreement
+                      context flow.
+                    pattern: ^[A-Za-z0-9]*$
+                    type: string
                   relationType:
                     description: Relation type of the operator in the federation.
                     enum:
@@ -140,28 +145,38 @@ spec:
           status:
             description: status defines the observed state of PartnerDiscovery
             properties:
+              agreementContextId:
+                description: AgreementContextId identifies the agreement context derived
+                  from the pre-agreement context.
+                minLength: 1
+                type: string
+              bypassNegotiation:
+                description: BypassNegotiation records the result of bypassing negotiation.
+                enum:
+                - PENDING
+                - ACCEPTED
+                - DENIED
+                type: string
+              contextExpiryDate:
+                description: ContextExpiryDate is the current expiry date of the context.
+                format: date-time
+                type: string
+              contextRenewalDate:
+                description: ContextRenewalDate is the one-time automatic renewal
+                  date.
+                format: date-time
+                type: string
               latestVersionId:
                 description: LatestVersionId is the host-provided identifier of the
                   latest available version.
                 minLength: 1
-                type: string
-              preAgreementContextExpiryDate:
-                description: PreAgreementContextExpiryDate is the current expiry date
-                  of the pre-agreement context.
-                format: date-time
                 type: string
               preAgreementContextId:
                 description: PreAgreementContextId identifies the pre-agreement context
                   provided by the host.
                 minLength: 1
                 type: string
-              preAgreementContextRenewalDate:
-                description: PreAgreementContextRenewalDate is the one-time automatic
-                  renewal date.
-                format: date-time
-                type: string
               regions:
-                default: []
                 items:
                   description: Region describes a region.
                   properties:
@@ -224,14 +239,18 @@ spec:
                     name:
                       description: Name is the display name of the region.
                       type: string
+                    regionId:
+                      description: RegionId is the unique identifier of the region.
+                      pattern: ^[A-Za-z0-9]+$
+                      type: string
                   required:
                   - country
                   - features
                   - name
+                  - regionId
                   type: object
                 type: array
               rules:
-                default: {}
                 description: PolicyKinds groups rules by their ODRL policy kind.
                 properties:
                   Agreement:
@@ -557,17 +576,17 @@ spec:
                 enum:
                 - FAILED
                 - TEMPORARY_FAILURE
+                - PENDING
                 - AVAILABLE
                 - LOCKED
                 - NOT_AVAILABLE
                 type: string
             required:
-            - regions
-            - rules
+            - bypassNegotiation
             type: object
             x-kubernetes-validations:
             - message: PartnerDiscovery status rules must all be Set rules
-              rule: '!has(self.rules.Offer) && !has(self.rules.Agreement)'
+              rule: '!has(self.rules) || (!has(self.rules.Offer) && !has(self.rules.Agreement))'
         required:
         - spec
         type: object

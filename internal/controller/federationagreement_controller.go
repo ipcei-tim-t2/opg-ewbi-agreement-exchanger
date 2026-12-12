@@ -19,10 +19,7 @@ package controller
 import (
 	"context"
 	"errors"
-	"fmt"
-	"reflect"
 
-	"github.com/google/uuid"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -53,14 +50,6 @@ type FederationAgreementReconciler struct {
 	RestClient ExternalFederationAgreementClient
 }
 
-// getExternalClient selects the transport client indicated by the PartnerDiscovery.
-func (r *FederationAgreementReconciler) getExternalClient(isRest bool) ExternalFederationAgreementClient {
-	if isRest {
-		return r.RestClient
-	}
-	return r.K8sClient
-}
-
 // +kubebuilder:rbac:groups=policy.opg.ewbi.katalis.com,resources=federationagreements,verbs=*
 // +kubebuilder:rbac:groups=policy.opg.ewbi.katalis.com,resources=federationagreements/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=policy.opg.ewbi.katalis.com,resources=federationagreements/finalizers,verbs=update
@@ -75,7 +64,8 @@ func (r *FederationAgreementReconciler) Reconcile(ctx context.Context, req ctrl.
 	log.Info(">>> [FederationAgreement] Starting RECONCILE FUNCTION", "name", req.Name, "namespace", req.Namespace)
 	defer log.Info(">>> [FederationAgreement] End RECONCILE FUNCTION", "name", req.Name, "namespace", req.Namespace)
 
-	// Fetch the requested resource; an already-removed resource requires no further action.
+	// Fetch the requested resource.
+	// If the resource is already removed, no further action is required.
 	var agreement policyv1alpha1.FederationAgreement
 	if err := r.Get(ctx, req.NamespacedName, &agreement); err != nil {
 		if apierrors.IsNotFound(err) {
@@ -94,50 +84,37 @@ func (r *FederationAgreementReconciler) Reconcile(ctx context.Context, req ctrl.
 		isDeleting := !agreement.GetDeletionTimestamp().IsZero()
 		if !isDeleting && err != nil {
 			if !isTransientError(err) {
-				log.Error(err, ">>> [FederationAgreement] UNEXPECTED ERROR detected in Reconcile, setting state to Failed before patching",
-					"name", agreement.Name, "namespace", agreement.Namespace)
+				log.Error(err, ">>> [FederationAgreement] UNEXPECTED ERROR detected in Reconcile, setting state to Failed before patching", "name", agreement.Name, "namespace", agreement.Namespace)
 				agreement.Status.State = policyv1alpha1.FederationAgreementStateFailed
 			} else {
-				log.Info(">>> [FederationAgreement] Transient error detected in Reconcile, will retry without changing state",
-					"name", agreement.Name, "namespace", agreement.Namespace, "error", err.Error())
+				log.Info(">>> [FederationAgreement] Transient error detected in Reconcile, will retry without changing state", "name", agreement.Name, "namespace", agreement.Namespace, "error", err.Error())
 			}
 		}
 
-		// Metadata Patch (Annotations, Labels, Finalizers) if changed
-		metaChanged := !reflect.DeepEqual(agreement.Annotations, original.Annotations) ||
-			!reflect.DeepEqual(agreement.Labels, original.Labels) ||
-			!reflect.DeepEqual(agreement.Finalizers, original.Finalizers)
-		if metaChanged {
-			currentStatus := agreement.Status.DeepCopy()
-			// Using Patch instead of Update to avoid overwriting changes made by other controllers
-			if patchErr := r.Patch(ctx, &agreement, client.MergeFrom(original)); patchErr != nil {
-				if !apierrors.IsNotFound(patchErr) {
-					log.Error(patchErr, ">>> [FederationAgreement] UNEXPECTED ERROR during FederationAgreement Metadata UPDATE.",
-						"name", agreement.Name, "namespace", agreement.Namespace)
-				}
-				if err == nil {
-					err = patchErr
-				}
-				return
+		// Metadata Patch (Annotations, Labels, Finalizers) if changed.
+		currentStatus := agreement.Status.DeepCopy()
+		// Using Patch instead of Update to avoid overwriting changes made by other controllers.
+		if patchErr := patchResourceMetadata(ctx, r.Client, &agreement, original); patchErr != nil {
+			if !apierrors.IsNotFound(patchErr) {
+				log.Error(patchErr, ">>> [FederationAgreement] UNEXPECTED ERROR during FederationAgreement Metadata UPDATE.", "name", agreement.Name, "namespace", agreement.Namespace)
 			}
-			// Restore the status after patching metadata to avoid losing any status changes
-			agreement.Status = *currentStatus
-			// Alignment of the resource version after patching metadata
-			original.SetResourceVersion(agreement.GetResourceVersion())
+			if err == nil {
+				err = patchErr
+			}
+			return
 		}
+		// Restore the status after patching metadata to avoid losing any status changes.
+		agreement.Status = *currentStatus
+		// Align the original resource version after patching metadata.
+		original.SetResourceVersion(agreement.GetResourceVersion())
 
 		if isDeleting {
 			return
 		}
-		// Status Update if changed
-		if reflect.DeepEqual(agreement.Status, original.Status) {
-			log.Info(">>> [FederationAgreement] SUCCESSFULLY Reconciled.", "name", agreement.Name, "namespace", agreement.Namespace)
-			return
-		}
-		if patchErr := r.Status().Patch(ctx, &agreement, client.MergeFrom(original)); patchErr != nil {
+		// Status Update if changed.
+		if patchErr := patchResourceStatus(ctx, r.Client, &agreement, original, agreement.Status, original.Status); patchErr != nil {
 			if !apierrors.IsNotFound(patchErr) {
-				log.Error(patchErr, ">>> [FederationAgreement] UNEXPECTED ERROR during FederationAgreement Status UPDATE.",
-					"name", agreement.Name, "namespace", agreement.Namespace)
+				log.Error(patchErr, ">>> [FederationAgreement] UNEXPECTED ERROR during FederationAgreement Status UPDATE.", "name", agreement.Name, "namespace", agreement.Namespace)
 			}
 			if err == nil {
 				err = patchErr
@@ -148,203 +125,61 @@ func (r *FederationAgreementReconciler) Reconcile(ctx context.Context, req ctrl.
 	}()
 
 	// Ensure that the annotations and labels maps are initialized to avoid nil map assignment errors.
-	if agreement.Annotations == nil {
-		agreement.Annotations = make(map[string]string)
-	}
-	if agreement.Labels == nil {
-		agreement.Labels = make(map[string]string)
-	}
+	ensureMetadataMaps(&agreement)
 
-	// Determine the role and find the PartnerDiscovery that owns the context.
-	isGuest := IsGuestResource(policyv1alpha1.PartnerDiscoveryRelation(agreement.Spec.RelationType))
+	isGuest := agreement.Spec.RelationType == policyv1alpha1.FederationAgreementRelationGuest
 
 	// Handle deletion
 	if !agreement.GetDeletionTimestamp().IsZero() {
-		if isGuest {
-			discovery, err := getPartnerDiscovery(ctx, r.Client,
-				policyv1alpha1.PartnerDiscoveryRelation(agreement.Spec.RelationType),
-				agreement.Spec.LatestVersionId, agreement.Spec.PreAgreementContextId, agreement.Namespace)
-			if err != nil {
-				log.Error(err, ">>> [FederationAgreement] Should always have a parent PartnerDiscovery.",
-					"name", agreement.Name, "namespace", agreement.Namespace,
-					"relationType", agreement.Spec.RelationType,
-					"latestVersionId", agreement.Spec.LatestVersionId,
-					"preAgreementContextId", agreement.Spec.PreAgreementContextId)
-				return ctrl.Result{}, err
-			}
-			isRest := IsRestTechnology(discovery.Spec.FederationData.TechnologyType)
-			extClient := r.getExternalClient(isRest)
-			if extClient == nil {
-				err := errors.New("FederationAgreement client is not configured")
-				log.Error(err, ">>> [FederationAgreement] Cannot delete without an external client.",
-					"name", agreement.Name, "namespace", agreement.Namespace)
-				return ctrl.Result{}, err
-			}
-			if err := extClient.DeleteFederationAgreement(ctx, &agreement, discovery); err != nil {
-				log.Error(err, ">>> [FederationAgreement] Error during the deletion.",
-					"name", agreement.Name, "namespace", agreement.Namespace)
-				return ctrl.Result{}, err
-			}
-		}
-		if controllerutil.RemoveFinalizer(&agreement, policyv1alpha1.FederationAgreementFinalizer) {
-			log.Info(">>> [FederationAgreement] Removed basic finalizer for FederationAgreement, exiting...",
-				"name", agreement.Name, "namespace", agreement.Namespace)
-		}
-		return ctrl.Result{}, nil
+		return r.deleteFederationAgreement(ctx, &agreement, isGuest)
 	}
 
-	// Handle finalizer
+	// Add the finalizer before normal reconciliation.
 	if controllerutil.AddFinalizer(&agreement, policyv1alpha1.FederationAgreementFinalizer) {
-		log.Info(">>> [FederationAgreement] Added finalizer to FederationAgreement",
-			"name", agreement.Name, "namespace", agreement.Namespace)
+		log.Info(">>> [FederationAgreement] Added finalizer to FederationAgreement", "name", agreement.Name, "namespace", agreement.Namespace)
 		return ctrl.Result{}, nil
 	}
 
-	if err := ensureUniquePreAgreementContext(ctx, r.Client, &agreement); err != nil {
-		log.Error(err, ">>> [FederationAgreement] Another agreement already uses this pre-agreement context.",
-			"name", agreement.Name, "namespace", agreement.Namespace,
-			"preAgreementContextId", agreement.Spec.PreAgreementContextId)
+	// Check for uniqueness of the resource within the pre-agreement context before initiating further reconciliation.
+	if err := enforceUniquePreAgreementContext(ctx, r.Client, &agreement); err != nil {
+		log.Error(err, ">>> [FederationAgreement] Another agreement already uses this pre-agreement context.", "name", agreement.Name, "namespace", agreement.Namespace, "preAgreementContextId", agreement.Spec.PreAgreementContextId)
 		agreement.Status.State = policyv1alpha1.FederationAgreementStateFailed
 		return ctrl.Result{}, err
 	}
 
-	discovery, err := getPartnerDiscovery(ctx, r.Client,
-		policyv1alpha1.PartnerDiscoveryRelation(agreement.Spec.RelationType),
-		agreement.Spec.LatestVersionId, agreement.Spec.PreAgreementContextId, agreement.Namespace)
+	discovery, err := getPartnerDiscovery(ctx, r.Client, agreement.Spec.RelationType, agreement.Spec.LatestVersionId, agreement.Spec.PreAgreementContextId, agreement.Namespace)
 	if err != nil {
-		log.Error(err, ">>> [FederationAgreement] Should always have a parent PartnerDiscovery.",
-			"name", agreement.Name, "namespace", agreement.Namespace,
-			"relationType", agreement.Spec.RelationType,
-			"latestVersionId", agreement.Spec.LatestVersionId,
-			"preAgreementContextId", agreement.Spec.PreAgreementContextId)
+		log.Error(err, ">>> [FederationAgreement] Should always have a parent PartnerDiscovery.", "name", agreement.Name, "namespace", agreement.Namespace, "relationType", agreement.Spec.RelationType, "latestVersionId", agreement.Spec.LatestVersionId, "preAgreementContextId", agreement.Spec.PreAgreementContextId)
 		return ctrl.Result{}, err
 	}
 	isRest := IsRestTechnology(discovery.Spec.FederationData.TechnologyType)
 	extClient := r.getExternalClient(isRest)
+	// A guest always needs a client; a host only needs one for REST callbacks.
+	if extClient == nil && (isGuest || isRest) {
+		err := errors.New("FederationAgreement client is not configured for the selected technologyType")
+		log.Error(err, ">>> [FederationAgreement] Cannot synchronize without an external client.", "name", agreement.Name, "namespace", agreement.Namespace, "technologyType", discovery.Spec.FederationData.TechnologyType)
+		return ctrl.Result{}, err
+	}
+
 	// Pause operations until the parent PartnerDiscovery is available.
-	if !checkPartnerDiscoveryState(discovery, agreement.Name, agreement.Namespace) {
-		return ctrl.Result{}, nil
-	}
-
-	isNewAgreement := agreement.Status.State == ""
-	if !isGuest {
-		// Host FederationAgreement handling
-		if isNewAgreement {
-			agreement.Labels[policyv1alpha1.FederationAgreementIdLabel] = "agreement-" +
-				uuid.NewSHA1(uuid.Nil, []byte(discovery.Spec.FederationData.OrigOPFederationId+discovery.Spec.FederationData.OrigOPCountryCode)).String()
-			agreement.Status.State = policyv1alpha1.FederationAgreementStateAvailable
-			log.Info(">>> [FederationAgreement] Initialized host state to AVAILABLE.",
-				"name", agreement.Name, "namespace", agreement.Namespace)
-		} else {
-			// Callback for REST; K8s changes arrive through the remote watcher.
-			if isRest {
-				if extClient == nil {
-					err := errors.New("FederationAgreement REST client is not configured")
-					log.Error(err, ">>> [FederationAgreement] Cannot update status without a REST client.",
-						"name", agreement.Name, "namespace", agreement.Namespace)
-					return ctrl.Result{}, err
-				}
-				log.Info(">>> [FederationAgreement][REST] Execution CALLBACK OPERATION via OPG EWBI API.",
-					"name", agreement.Name, "namespace", agreement.Namespace)
-				if err := extClient.UpdateFederationAgreementStatus(ctx, &agreement, discovery); err != nil {
-					log.Error(err, ">>> [FederationAgreement][REST] Error during CALLBACK OPERATION via OPG EWBI API.",
-						"name", agreement.Name, "namespace", agreement.Namespace)
-					return ctrl.Result{}, err
-				}
-			} else {
-				log.Info(">>> [FederationAgreement][K8s] Resource updated through the remote watcher.",
-					"name", agreement.Name, "namespace", agreement.Namespace)
-			}
-		}
-		return ctrl.Result{}, nil
-	} else {
-		// Guest FederationAgreement handling
-		if isNewAgreement {
-			agreement.Labels[policyv1alpha1.FederationAgreementIdLabel] = "agreement-" +
-				uuid.NewSHA1(uuid.Nil, []byte(discovery.Spec.FederationData.OrigOPFederationId+discovery.Spec.FederationData.OrigOPCountryCode)).String()
-			agreement.Status.State = policyv1alpha1.FederationAgreementStateNotAvailable
-			log.Info(">>> [FederationAgreement] Initialized guest state to NOT_AVAILABLE.",
-				"name", agreement.Name, "namespace", agreement.Namespace)
-		}
-		// The guest resource cannot be synchronized without a client for the selected transport.
-		if extClient == nil {
-			err := errors.New("FederationAgreement client is not configured for the selected technologyType")
-			log.Error(err, ">>> [FederationAgreement] Cannot synchronize without an external client.",
-				"name", agreement.Name, "namespace", agreement.Namespace,
-				"technologyType", discovery.Spec.FederationData.TechnologyType)
-			return ctrl.Result{}, err
-		}
-		if isNewAgreement {
-			if err := extClient.CreateFederationAgreement(ctx, &agreement, discovery); err != nil {
-				log.Error(err, ">>> [FederationAgreement] Error APPLYING/UPDATING SPEC FederationAgreement.",
-					"name", agreement.Name, "namespace", agreement.Namespace)
-				return ctrl.Result{}, err
-			}
-			log.Info(">>> [FederationAgreement] Successfully applied spec and set initial status.",
-				"name", agreement.Name, "namespace", agreement.Namespace)
-		} else {
-			// Callback for REST; K8s changes arrive through the remote watcher.
-			if isRest {
-				log.Info(">>> [FederationAgreement][REST] Received updates via CALLBACK OPERATION with OPG EWBI API.",
-					"name", agreement.Name, "namespace", agreement.Namespace)
-			} else {
-				// K8s guests read status from the HOST copy; later changes arrive through the remote watch.
-				log.Info(">>> [FederationAgreement][K8s] Syncing status from HOST FederationAgreement.",
-					"name", agreement.Name, "namespace", agreement.Namespace)
-				if err := extClient.UpdateFederationAgreementStatus(ctx, &agreement, discovery); err != nil {
-					log.Error(err, ">>> [FederationAgreement][K8s] Error syncing status.",
-						"name", agreement.Name, "namespace", agreement.Namespace)
-					return ctrl.Result{}, err
-				}
-			}
-		}
-	}
-
-	return ctrl.Result{}, nil
-}
-
-func ensureUniquePreAgreementContext(ctx context.Context, c client.Client, agreement *policyv1alpha1.FederationAgreement) error {
-	var agreements policyv1alpha1.FederationAgreementList
-	if err := c.List(ctx, &agreements, client.InNamespace(agreement.Namespace)); err != nil {
-		return err
-	}
-	for i := range agreements.Items {
-		existing := &agreements.Items[i]
-		if existing.Name != agreement.Name &&
-			existing.Spec.PreAgreementContextId == agreement.Spec.PreAgreementContextId {
-			return fmt.Errorf(
-				"FederationAgreement %q in namespace %q already uses preAgreementContextId %q",
-				existing.Name, existing.Namespace, agreement.Spec.PreAgreementContextId,
-			)
-		}
-	}
-	return nil
-}
-
-func getPartnerDiscovery(ctx context.Context, c client.Client, relation policyv1alpha1.PartnerDiscoveryRelation, latestVersionID, preAgreementContextID, namespace string) (*policyv1alpha1.PartnerDiscovery, error) {
-	var discoveries policyv1alpha1.PartnerDiscoveryList
-	if err := c.List(ctx, &discoveries, client.InNamespace(namespace)); err != nil {
-		return nil, err
-	}
-	for i := range discoveries.Items {
-		discovery := &discoveries.Items[i]
-		if discovery.Spec.FederationData != nil &&
-			discovery.Spec.FederationData.RelationType == relation &&
-			discovery.Status.LatestVersionId == latestVersionID &&
-			discovery.Status.PreAgreementContextId == preAgreementContextID {
-			return discovery, nil
-		}
-	}
-	return nil, errors.New("no PartnerDiscovery found for the specified relationType, latestVersionId, and preAgreementContextId")
-}
-
-func checkPartnerDiscoveryState(discovery *policyv1alpha1.PartnerDiscovery, name, namespace string) bool {
 	if discovery.Status.State != policyv1alpha1.PartnerDiscoveryStateAvailable {
-		ctrl.Log.Info(">>> [FederationAgreement] Waiting for PartnerDiscovery to become AVAILABLE.",
-			"name", name, "namespace", namespace, "partnerDiscovery", discovery.Name, "state", discovery.Status.State)
-		return false
+		log.Info(">>> [FederationAgreement] Waiting for PartnerDiscovery to become AVAILABLE.", "name", agreement.Name, "namespace", agreement.Namespace, "partnerDiscovery", discovery.Name, "state", discovery.Status.State)
+		return ctrl.Result{}, nil
 	}
-	return true
+
+	// Initialize new FederationAgreement resources.
+	if agreement.Status.State == "" {
+		if isGuest {
+			return r.initializeGuestFederationAgreement(ctx, &agreement, discovery, extClient)
+		}
+		return r.initializeHostFederationAgreement(&agreement, discovery)
+	}
+
+	// Reconcile existing FederationAgreement resources.
+	if isGuest {
+		return r.reconcileGuestFederationAgreement(ctx, &agreement, discovery, extClient, isRest)
+	}
+	return r.reconcileHostFederationAgreement(ctx, &agreement, discovery, extClient, isRest)
 }
 
 // SetupWithManager sets up the controller with the Manager.
