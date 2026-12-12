@@ -152,7 +152,7 @@ func (r *PartnerDiscoveryReconciler) Reconcile(ctx context.Context, req ctrl.Req
 		if isGuest {
 			return r.initializeGuestPartnerDiscovery(ctx, &discovery, externalClient)
 		}
-		return r.initializeHostPartnerDiscovery(ctx, &discovery)
+		return r.initializeHostPartnerDiscovery(&discovery)
 	}
 
 	// Handle existing PartnerDiscovery resources.

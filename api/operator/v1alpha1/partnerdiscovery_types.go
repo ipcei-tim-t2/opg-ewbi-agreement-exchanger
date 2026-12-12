@@ -45,7 +45,6 @@ const (
 
 	// states
 	PartnerDiscoveryStateFailed           PartnerDiscoveryState = "FAILED"
-	PartnerDiscoveryStateTemporaryFailure PartnerDiscoveryState = "TEMPORARY_FAILURE"
 	PartnerDiscoveryStatePending          PartnerDiscoveryState = "PENDING"
 	PartnerDiscoveryStateAvailable        PartnerDiscoveryState = "AVAILABLE"
 	PartnerDiscoveryStateLocked           PartnerDiscoveryState = "LOCKED"
@@ -65,17 +64,18 @@ type PartnerDiscoverySpec struct {
 
 // +kubebuilder:validation:XValidation:rule="self.technologyType == 'REST' ? has(self.restOptions) && !has(self.k8sOptions) : true",message="If technologyType is 'REST', restOptions must be specified and k8sOptions must be omitted"
 // +kubebuilder:validation:XValidation:rule="self.technologyType == 'K8S' ? has(self.k8sOptions) && !has(self.restOptions) : true",message="If technologyType is 'K8S', k8sOptions must be specified and restOptions must be omitted"
-// +kubebuilder:validation:XValidation:rule="!has(self.technologyType) || size(self.technologyType) == 0 ? !has(self.restOptions) && !has(self.k8sOptions) : true",message="technologyType is required to set restOptions or k8sOptions"
-// +kubebuilder:validation:XValidation:rule="(has(self.relationType) && self.relationType == 'GUEST' && has(self.restOptions)) ? has(self.restOptions.tokenUrl) : true",message="tokenUrl is required for GUEST using REST"
+// +kubebuilder:validation:XValidation:rule="(self.relationType == 'GUEST' && has(self.restOptions)) ? has(self.restOptions.tokenUrl) : true",message="tokenUrl is required for GUEST using REST"
 // +kubebuilder:validation:XValidation:rule="self.technologyType == 'K8S' ? has(self.k8sOptions) && size(self.k8sOptions.namespace) > 0 : true",message="k8sOptions.namespace is required when technologyType is K8S"
 // +kubebuilder:validation:XValidation:rule="self.relationType == 'GUEST' && self.technologyType == 'K8S' ? has(self.k8sOptions.secretName) && size(self.k8sOptions.secretName) > 0 && has(self.k8sOptions.contextName) && size(self.k8sOptions.contextName) > 0 : true",message="k8sOptions.secretName and k8sOptions.contextName are required for GUEST using K8S"
 type FederationData struct {
 	// Relation type of the operator in the federation.
 	// +kubebuilder:validation:Enum=HOST;GUEST
+	// +kubebuilder:validation:Required
 	RelationType PartnerDiscoveryRelation `json:"relationType"`
 
 	// Technology used to communicate with the federation partner.
 	// +kubebuilder:validation:Enum=K8S;REST
+	// +kubebuilder:validation:Required
 	TechnologyType PartnerDiscoveryTechnology `json:"technologyType"`
 
 	// InitialDate is the date and time the pre-agreement context was initiated.
@@ -84,30 +84,24 @@ type FederationData struct {
 	InitialDate metav1.Time `json:"initialDate"`
 
 	// PolicyId optionally selects the policy-specific agreement context flow.
-	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9]*$`
 	PolicyId string `json:"policyId,omitempty"`
 
 	// Globally unique identifier allocated to an operator platform.
-	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9][A-Za-z0-9-]*$`
 	OrigOPFederationId string `json:"origOPFederationId,omitempty"`
 
 	// ISO 3166-1 Alpha-2 code for the country of the partner operator.
-	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:Pattern=`^[A-Z]{2}$`
 	OrigOPCountryCode string `json:"origOPCountryCode,omitempty"`
 
-	// +kubebuilder:validation:Optional
 	RestOptions *RestOptions `json:"restOptions,omitempty"`
 
-	// +kubebuilder:validation:Optional
 	K8sOptions *K8sOptions `json:"k8sOptions,omitempty"`
 }
 
 // RestOptions contains the REST connection details used to reach the federation partner.
 type RestOptions struct {
-	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:Pattern=`^https?://[^\s/$.?#].[^\s]*$`
 	TokenUrl string `json:"tokenUrl,omitempty"`
 
@@ -121,15 +115,12 @@ type K8sOptions struct {
 	// +kubebuilder:validation:Required
 	Namespace string `json:"namespace,omitempty"`
 
-	// +kubebuilder:validation:Optional
 	SecretName string `json:"secretName,omitempty"`
 
-	// +kubebuilder:validation:Optional
 	ContextName string `json:"contextName,omitempty"`
 }
 
 // PartnerDiscoveryStatus defines the observed state of PartnerDiscovery.
-// +kubebuilder:validation:XValidation:rule="!has(self.rules) || (!has(self.rules.Offer) && !has(self.rules.Agreement))",message="PartnerDiscovery status rules must all be Set rules"
 type PartnerDiscoveryStatus struct {
 	// PreAgreementContextId identifies the pre-agreement context provided by the host.
 	// +kubebuilder:validation:MinLength=1
@@ -148,21 +139,20 @@ type PartnerDiscoveryStatus struct {
 	ContextRenewalDate metav1.Time `json:"contextRenewalDate,omitzero"`
 
 	// State of the resource discovery.
-	// +kubebuilder:validation:Enum=FAILED;TEMPORARY_FAILURE;PENDING;AVAILABLE;LOCKED;NOT_AVAILABLE
+	// +kubebuilder:validation:Enum=FAILED;PENDING;AVAILABLE;LOCKED;NOT_AVAILABLE
 	State PartnerDiscoveryState `json:"state,omitempty"`
 
 	// LatestVersionId is the host-provided identifier of the latest available version.
 	// +kubebuilder:validation:MinLength=1
 	LatestVersionId string `json:"latestVersionId,omitempty"`
 
-	// BypassNegotiation records the result of bypassing negotiation.
+	// BypassNegotiation is set by the host and absent until its status is available.
 	// +kubebuilder:validation:Enum=PENDING;ACCEPTED;DENIED
-	// +kubebuilder:validation:Required
-	BypassNegotiation PartnerDiscoveryBypassNegotiation `json:"bypassNegotiation"`
+	BypassNegotiation PartnerDiscoveryBypassNegotiation `json:"bypassNegotiation,omitempty"`
 
 	Regions []Region `json:"regions,omitempty"`
 
-	Rules PolicyKinds `json:"rules,omitzero"`
+	Rules []PolicyRule `json:"rules,omitempty"`
 }
 
 // Region describes a region.
@@ -228,6 +218,9 @@ type ProvidedRegionFeatures struct {
 // +kubebuilder:resource:shortName=discovery
 // +kubebuilder:printcolumn:name="VERSION POLICY ID",type=string,JSONPath=".status.latestVersionId"
 // +kubebuilder:printcolumn:name="STATUS",type=string,JSONPath=".status.state"
+// +kubebuilder:printcolumn:name="BYPASS",type=string,JSONPath=".status.bypassNegotiation"
+// +kubebuilder:printcolumn:name="PRE-AGREEMENT CONTEXT ID",type=string,JSONPath=".status.preAgreementContextId"
+// +kubebuilder:printcolumn:name="AGREEMENT CONTEXT ID",type=string,JSONPath=".status.agreementContextId"
 
 // PartnerDiscovery is the Schema for the partnerdiscoveries API
 type PartnerDiscovery struct {
