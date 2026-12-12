@@ -75,7 +75,7 @@ func (r *PartnerDiscoveryReconciler) initializeGuestPartnerDiscovery(ctx context
 }
 
 // initializeHostPartnerDiscovery sets the initial host state and context.
-func (r *PartnerDiscoveryReconciler) initializeHostPartnerDiscovery(ctx context.Context, discovery *policyv1alpha1.PartnerDiscovery) (ctrl.Result, error) {
+func (r *PartnerDiscoveryReconciler) initializeHostPartnerDiscovery(discovery *policyv1alpha1.PartnerDiscovery) (ctrl.Result, error) {
 	setResourceID(discovery.Labels, policyv1alpha1.PartnerDiscoveryIdLabel, "discovery", discovery.Spec.FederationData.OrigOPFederationId, discovery.Spec.FederationData.OrigOPCountryCode)
 	// Initialize Host bypass negotiation value
 	if discovery.Status.BypassNegotiation == "" {
@@ -99,7 +99,7 @@ func (r *PartnerDiscoveryReconciler) initializeHostPartnerDiscovery(ctx context.
 		ctrl.Log.Info(">>> [PartnerDiscovery] Initialized host state to AVAILABLE.", "name", discovery.Name, "namespace", discovery.Namespace)
 	}
 	// Reconcile the Host context and determine if a requeue is necessary.
-	requeueAfter, ok := r.reconcileHostContext(ctx, discovery, isBypassAccepted)
+	requeueAfter, ok := r.reconcileHostContext(discovery, isBypassAccepted)
 	if !ok {
 		return ctrl.Result{}, nil
 	}
@@ -107,7 +107,7 @@ func (r *PartnerDiscoveryReconciler) initializeHostPartnerDiscovery(ctx context.
 }
 
 // reconcileHostContext creates the required context IDs and schedules context renewal.
-func (r *PartnerDiscoveryReconciler) reconcileHostContext(ctx context.Context, discovery *policyv1alpha1.PartnerDiscovery, isBypassAccepted bool) (time.Duration, bool) {
+func (r *PartnerDiscoveryReconciler) reconcileHostContext(discovery *policyv1alpha1.PartnerDiscovery, isBypassAccepted bool) (time.Duration, bool) {
 	preAgreementContextID := discovery.Status.PreAgreementContextId
 	// Generate a pre-agreement context ID if it doesn't exist.
 	if preAgreementContextID == "" {
@@ -220,7 +220,7 @@ func (r *PartnerDiscoveryReconciler) reconcileHostPartnerDiscovery(
 		discovery.Status.State = policyv1alpha1.PartnerDiscoveryStateAvailable
 		ctrl.Log.Info(">>> [PartnerDiscovery] Set host state to AVAILABLE after regions were configured.", "name", discovery.Name, "namespace", discovery.Namespace)
 	}
-	requeueAfter, ok := r.reconcileHostContext(ctx, discovery, isBypassAccepted)
+	requeueAfter, ok := r.reconcileHostContext(discovery, isBypassAccepted)
 	if !ok {
 		return ctrl.Result{}, nil
 	}

@@ -10,6 +10,7 @@ spec:
   federationData:
     relationType: GUEST
     technologyType: K8S
+    policyId: "<POLICY-ID>"
     initialDate: "<INITIAL-DATE>"
     origOPFederationId: example-federation
     origOPCountryCode: IT
@@ -22,39 +23,31 @@ status:
   latestVersionId: policy-v1
   regions:
     - name: Norther Italy
+      regionId: IT001
       country: Italy
       features:
         hcpEnabled: true
         gpuAcceleration: true
     - name: Center Italy
+      regionId: IT002
       country: Italy
       features:
         energyConsumption: 65
         slaTier: gold
     - name: South Italy
+      regionId: IT003
       country: Italy
       features:
         renewableEnergy: true
         dataCenterTier: tier-3
   rules:
-    Set:
-      - id: data-residency
-        description: Data must remain in Italy.
-        target: host
-        onViolation: abort
-        priority: 10
-        constraint:
-          - leftOperand: spatial
-            operator: eq
-            rightOperand: Italy
-            dataType: string
-      - id: iso-27001-compliance
-        description: Must comply with ISO/IEC 27001:2022.
-        target: guest
-        onViolation: warn
-        priority: 5
-        constraint:
-          - leftOperand: complianceStandard
-            operator: eq
-            rightOperand: "ISO/IEC 27001:2022"
-            dataType: string
+    - id: RULE001
+      description: Data must remain in Italy.
+      target: HOST
+      onViolation: ABORT
+      expression: input.region.country == "Italy"
+    - id: RULE002
+      description: HCP must be enabled in the region.
+      target: GUEST
+      onViolation: WARN
+      expression: input.region.features.hcpEnabled == true

@@ -143,6 +143,7 @@ type partnerDiscoveryClientStub struct {
 	deleteCalled       bool
 	statusSynced       bool
 	statusState        policyv1alpha1.PartnerDiscoveryState
+	statusBypass       policyv1alpha1.PartnerDiscoveryBypassNegotiation
 	createErr          error
 	renewErr           error
 	deleteErr          error
@@ -171,6 +172,7 @@ func (s *partnerDiscoveryClientStub) UpdatePartnerDiscoveryStatus(_ context.Cont
 	if s.statusState != "" {
 		discovery.Status.State = s.statusState
 	}
+	discovery.Status.BypassNegotiation = s.statusBypass
 	return s.statusErr
 }
 
@@ -843,6 +845,18 @@ func TestInitializeGuestPartnerDiscoveryHelper(t *testing.T) {
 	if discovery.Status.State != policyv1alpha1.PartnerDiscoveryStateNotAvailable {
 		t.Fatalf("state = %q, want NOT_AVAILABLE", discovery.Status.State)
 	}
+	if discovery.Status.BypassNegotiation != "" {
+		t.Fatalf("bypass negotiation = %q, want absent until host status is received", discovery.Status.BypassNegotiation)
+	}
+
+	withPolicy := newTestPartnerDiscovery(policyv1alpha1.PartnerDiscoveryRelationGuest, policyv1alpha1.PartnerDiscoveryTechnologyK8s)
+	withPolicy.Spec.FederationData.PolicyId = "policy01"
+	if _, err := r.initializeGuestPartnerDiscovery(context.Background(), withPolicy, stub); err != nil {
+		t.Fatal(err)
+	}
+	if withPolicy.Status.BypassNegotiation != "" {
+		t.Fatalf("bypass negotiation = %q, want absent until host status is received", withPolicy.Status.BypassNegotiation)
+	}
 
 	stub.createErr = errors.New("boom")
 	if _, err := r.initializeGuestPartnerDiscovery(context.Background(), discovery, stub); err == nil {
@@ -898,7 +912,7 @@ func TestInitializeHostPartnerDiscoveryHelper(t *testing.T) {
 			discovery.Status.Regions = tt.regions
 			r := &PartnerDiscoveryReconciler{}
 
-			result, err := r.initializeHostPartnerDiscovery(context.Background(), discovery)
+			result, err := r.initializeHostPartnerDiscovery(discovery)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -929,7 +943,7 @@ func TestInitializeHostPartnerDiscoveryWithoutInitialDateDoesNotRequeue(t *testi
 	discovery.Spec.FederationData.InitialDate = metav1.Time{}
 	r := &PartnerDiscoveryReconciler{}
 
-	result, err := r.initializeHostPartnerDiscovery(context.Background(), discovery)
+	result, err := r.initializeHostPartnerDiscovery(discovery)
 	if err != nil || result.RequeueAfter != 0 {
 		t.Fatalf("result = %+v, err = %v; want an empty result", result, err)
 	}
@@ -1041,13 +1055,19 @@ func TestReconcileGuestPartnerDiscoveryHelper(t *testing.T) {
 		discovery := newTestPartnerDiscovery(policyv1alpha1.PartnerDiscoveryRelationGuest, policyv1alpha1.PartnerDiscoveryTechnologyK8s)
 		discovery.Status.State = policyv1alpha1.PartnerDiscoveryStateNotAvailable
 		discovery.Annotations[policyv1alpha1.PartnerDiscoveryRenewalAnnotation] = "required"
-		stub := &partnerDiscoveryClientStub{statusState: policyv1alpha1.PartnerDiscoveryStateAvailable}
+		stub := &partnerDiscoveryClientStub{
+			statusState:  policyv1alpha1.PartnerDiscoveryStateAvailable,
+			statusBypass: policyv1alpha1.PartnerDiscoveryBypassNegotiationAccepted,
+		}
 
 		if _, err := r.reconcileGuestPartnerDiscovery(context.Background(), discovery, stub, false); err != nil {
 			t.Fatal(err)
 		}
 		if !stub.statusSynced || discovery.Status.State != policyv1alpha1.PartnerDiscoveryStateAvailable {
 			t.Fatalf("statusSynced = %v, state = %q", stub.statusSynced, discovery.Status.State)
+		}
+		if discovery.Status.BypassNegotiation != policyv1alpha1.PartnerDiscoveryBypassNegotiationAccepted {
+			t.Fatalf("bypass negotiation = %q, want host value ACCEPTED", discovery.Status.BypassNegotiation)
 		}
 		if discovery.Annotations[policyv1alpha1.PartnerDiscoveryRenewalAnnotation] != "not-required" {
 			t.Fatal("an available discovery must reset the renewal annotation")

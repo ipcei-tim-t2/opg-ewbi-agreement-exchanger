@@ -123,6 +123,15 @@ spec:
     - jsonPath: .status.state
       name: STATUS
       type: string
+    - jsonPath: .status.bypassNegotiation
+      name: BYPASS
+      type: string
+    - jsonPath: .status.preAgreementContextId
+      name: PRE-AGREEMENT CONTEXT ID
+      type: string
+    - jsonPath: .status.agreementContextId
+      name: AGREEMENT CONTEXT ID
+      type: string
     name: v1alpha1
     schema:
       openAPIV3Schema:
@@ -178,6 +187,11 @@ spec:
                       platform.
                     pattern: ^[A-Za-z0-9][A-Za-z0-9-]*$
                     type: string
+                  policyId:
+                    description: PolicyId optionally selects the policy-specific agreement
+                      context flow.
+                    pattern: ^[A-Za-z0-9]*$
+                    type: string
                   relationType:
                     description: Relation type of the operator in the federation.
                     enum:
@@ -218,12 +232,9 @@ spec:
                     and restOptions must be omitted
                   rule: 'self.technologyType == ''K8S'' ? has(self.k8sOptions) &&
                     !has(self.restOptions) : true'
-                - message: technologyType is required to set restOptions or k8sOptions
-                  rule: '!has(self.technologyType) || size(self.technologyType) ==
-                    0 ? !has(self.restOptions) && !has(self.k8sOptions) : true'
                 - message: tokenUrl is required for GUEST using REST
-                  rule: '(has(self.relationType) && self.relationType == ''GUEST''
-                    && has(self.restOptions)) ? has(self.restOptions.tokenUrl) : true'
+                  rule: '(self.relationType == ''GUEST'' && has(self.restOptions))
+                    ? has(self.restOptions.tokenUrl) : true'
                 - message: k8sOptions.namespace is required when technologyType is
                     K8S
                   rule: 'self.technologyType == ''K8S'' ? has(self.k8sOptions) &&
@@ -240,28 +251,39 @@ spec:
           status:
             description: status defines the observed state of PartnerDiscovery
             properties:
+              agreementContextId:
+                description: AgreementContextId identifies the agreement context derived
+                  from the pre-agreement context.
+                minLength: 1
+                type: string
+              bypassNegotiation:
+                description: BypassNegotiation is set by the host and absent until
+                  its status is available.
+                enum:
+                - PENDING
+                - ACCEPTED
+                - DENIED
+                type: string
+              contextExpiryDate:
+                description: ContextExpiryDate is the current expiry date of the context.
+                format: date-time
+                type: string
+              contextRenewalDate:
+                description: ContextRenewalDate is the one-time automatic renewal
+                  date.
+                format: date-time
+                type: string
               latestVersionId:
                 description: LatestVersionId is the host-provided identifier of the
                   latest available version.
                 minLength: 1
-                type: string
-              preAgreementContextExpiryDate:
-                description: PreAgreementContextExpiryDate is the current expiry date
-                  of the pre-agreement context.
-                format: date-time
                 type: string
               preAgreementContextId:
                 description: PreAgreementContextId identifies the pre-agreement context
                   provided by the host.
                 minLength: 1
                 type: string
-              preAgreementContextRenewalDate:
-                description: PreAgreementContextRenewalDate is the one-time automatic
-                  renewal date.
-                format: date-time
-                type: string
               regions:
-                default: []
                 items:
                   description: Region describes a region.
                   properties:
@@ -324,350 +346,68 @@ spec:
                     name:
                       description: Name is the display name of the region.
                       type: string
+                    regionId:
+                      description: RegionId is the unique identifier of the region.
+                      pattern: ^[A-Za-z0-9]+$
+                      type: string
                   required:
                   - country
                   - features
                   - name
+                  - regionId
                   type: object
                 type: array
               rules:
-                default: {}
-                description: PolicyKinds groups rules by their ODRL policy kind.
-                properties:
-                  Agreement:
-                    description: Agreement contains rules agreed by both federation
-                      parties.
-                    items:
-                      description: PolicyRule describes a policy rule in ODRL 2.2
-                        format.
-                      properties:
-                        assigner:
-                          description: |-
-                            Assigner identifies the party making the offer or granting the rule.
-                            In this two-party federation, the other party is inferred as the assignee.
-                            Omit for Set; required for Offer and Agreement.
-                          enum:
-                          - guest
-                          - host
-                          type: string
-                        constraint:
-                          description: Constraint lists the logical conditions evaluated
-                            together.
-                          items:
-                            description: PolicyConstraint describes one logical condition
-                              in a policy rule.
-                            properties:
-                              dataType:
-                                description: DataType optionally specifies the right
-                                  operand's data type.
-                                enum:
-                                - string
-                                - boolean
-                                - integer
-                                - decimal
-                                - float
-                                - double
-                                - date
-                                - dateTime
-                                - time
-                                - duration
-                                - anyURI
-                                type: string
-                              leftOperand:
-                                type: string
-                              operator:
-                                enum:
-                                - eq
-                                - neq
-                                - isAnyOf
-                                - isNoneOf
-                                - lt
-                                - lteq
-                                - gt
-                                - gteq
-                                type: string
-                              rightOperand:
-                                type: string
-                              unit:
-                                description: Unit optionally specifies the right operand's
-                                  unit of measure.
-                                type: string
-                            required:
-                            - leftOperand
-                            - operator
-                            - rightOperand
-                            type: object
-                          minItems: 1
-                          type: array
-                        description:
-                          description: Description explains the policy rule.
-                          type: string
-                        id:
-                          description: ID is the policy rule identifier.
-                          type: string
-                        onViolation:
-                          description: |-
-                            OnViolation specifies the action to take when a policy violation occurs:
-                            abort (terminate the operation), warn (log a warning), suspend (pause the operation).
-                          enum:
-                          - abort
-                          - warn
-                          - suspend
-                          type: string
-                        priority:
-                          default: 100
-                          description: Priority is the priority of the policy rule,
-                            with lower numbers indicating higher priority.
-                          format: int32
-                          maximum: 100
-                          minimum: 0
-                          type: integer
-                        target:
-                          description: Target identifies the federation party responsible
-                            for satisfying the rule's conditions.
-                          enum:
-                          - guest
-                          - host
-                          type: string
-                      required:
-                      - constraint
-                      - description
-                      - id
-                      - onViolation
-                      - priority
-                      - target
-                      type: object
-                    type: array
-                  Offer:
-                    description: Offer contains rules proposed by the assigner.
-                    items:
-                      description: PolicyRule describes a policy rule in ODRL 2.2
-                        format.
-                      properties:
-                        assigner:
-                          description: |-
-                            Assigner identifies the party making the offer or granting the rule.
-                            In this two-party federation, the other party is inferred as the assignee.
-                            Omit for Set; required for Offer and Agreement.
-                          enum:
-                          - guest
-                          - host
-                          type: string
-                        constraint:
-                          description: Constraint lists the logical conditions evaluated
-                            together.
-                          items:
-                            description: PolicyConstraint describes one logical condition
-                              in a policy rule.
-                            properties:
-                              dataType:
-                                description: DataType optionally specifies the right
-                                  operand's data type.
-                                enum:
-                                - string
-                                - boolean
-                                - integer
-                                - decimal
-                                - float
-                                - double
-                                - date
-                                - dateTime
-                                - time
-                                - duration
-                                - anyURI
-                                type: string
-                              leftOperand:
-                                type: string
-                              operator:
-                                enum:
-                                - eq
-                                - neq
-                                - isAnyOf
-                                - isNoneOf
-                                - lt
-                                - lteq
-                                - gt
-                                - gteq
-                                type: string
-                              rightOperand:
-                                type: string
-                              unit:
-                                description: Unit optionally specifies the right operand's
-                                  unit of measure.
-                                type: string
-                            required:
-                            - leftOperand
-                            - operator
-                            - rightOperand
-                            type: object
-                          minItems: 1
-                          type: array
-                        description:
-                          description: Description explains the policy rule.
-                          type: string
-                        id:
-                          description: ID is the policy rule identifier.
-                          type: string
-                        onViolation:
-                          description: |-
-                            OnViolation specifies the action to take when a policy violation occurs:
-                            abort (terminate the operation), warn (log a warning), suspend (pause the operation).
-                          enum:
-                          - abort
-                          - warn
-                          - suspend
-                          type: string
-                        priority:
-                          default: 100
-                          description: Priority is the priority of the policy rule,
-                            with lower numbers indicating higher priority.
-                          format: int32
-                          maximum: 100
-                          minimum: 0
-                          type: integer
-                        target:
-                          description: Target identifies the federation party responsible
-                            for satisfying the rule's conditions.
-                          enum:
-                          - guest
-                          - host
-                          type: string
-                      required:
-                      - constraint
-                      - description
-                      - id
-                      - onViolation
-                      - priority
-                      - target
-                      type: object
-                    type: array
-                  Set:
-                    description: Set contains generic policy rules.
-                    items:
-                      description: PolicyRule describes a policy rule in ODRL 2.2
-                        format.
-                      properties:
-                        assigner:
-                          description: |-
-                            Assigner identifies the party making the offer or granting the rule.
-                            In this two-party federation, the other party is inferred as the assignee.
-                            Omit for Set; required for Offer and Agreement.
-                          enum:
-                          - guest
-                          - host
-                          type: string
-                        constraint:
-                          description: Constraint lists the logical conditions evaluated
-                            together.
-                          items:
-                            description: PolicyConstraint describes one logical condition
-                              in a policy rule.
-                            properties:
-                              dataType:
-                                description: DataType optionally specifies the right
-                                  operand's data type.
-                                enum:
-                                - string
-                                - boolean
-                                - integer
-                                - decimal
-                                - float
-                                - double
-                                - date
-                                - dateTime
-                                - time
-                                - duration
-                                - anyURI
-                                type: string
-                              leftOperand:
-                                type: string
-                              operator:
-                                enum:
-                                - eq
-                                - neq
-                                - isAnyOf
-                                - isNoneOf
-                                - lt
-                                - lteq
-                                - gt
-                                - gteq
-                                type: string
-                              rightOperand:
-                                type: string
-                              unit:
-                                description: Unit optionally specifies the right operand's
-                                  unit of measure.
-                                type: string
-                            required:
-                            - leftOperand
-                            - operator
-                            - rightOperand
-                            type: object
-                          minItems: 1
-                          type: array
-                        description:
-                          description: Description explains the policy rule.
-                          type: string
-                        id:
-                          description: ID is the policy rule identifier.
-                          type: string
-                        onViolation:
-                          description: |-
-                            OnViolation specifies the action to take when a policy violation occurs:
-                            abort (terminate the operation), warn (log a warning), suspend (pause the operation).
-                          enum:
-                          - abort
-                          - warn
-                          - suspend
-                          type: string
-                        priority:
-                          default: 100
-                          description: Priority is the priority of the policy rule,
-                            with lower numbers indicating higher priority.
-                          format: int32
-                          maximum: 100
-                          minimum: 0
-                          type: integer
-                        target:
-                          description: Target identifies the federation party responsible
-                            for satisfying the rule's conditions.
-                          enum:
-                          - guest
-                          - host
-                          type: string
-                      required:
-                      - constraint
-                      - description
-                      - id
-                      - onViolation
-                      - priority
-                      - target
-                      type: object
-                    type: array
-                type: object
-                x-kubernetes-validations:
-                - message: Set rules must omit assigner
-                  rule: '!has(self.Set) || self.Set.all(rule, !has(rule.assigner))'
-                - message: Offer rules require an assigner
-                  rule: '!has(self.Offer) || self.Offer.all(rule, has(rule.assigner))'
-                - message: Agreement rules require an assigner
-                  rule: '!has(self.Agreement) || self.Agreement.all(rule, has(rule.assigner))'
+                items:
+                  description: PolicyRule describes a policy rule whose condition
+                    is expressed in CEL.
+                  properties:
+                    description:
+                      description: Description explains the policy rule.
+                      type: string
+                    expression:
+                      description: Expression is the CEL boolean expression that describes
+                        this rule's condition.
+                      minLength: 1
+                      type: string
+                    id:
+                      description: ID is the policy rule identifier.
+                      pattern: ^[A-Za-z0-9]+$
+                      type: string
+                    onViolation:
+                      default: SUSPEND
+                      description: |-
+                        OnViolation specifies the action to take when a policy violation occurs:
+                        ABORT (terminate the operation), WARN (log a warning), SUSPEND (pause the operation), QUOTA (limit on a quota).
+                      enum:
+                      - ABORT
+                      - WARN
+                      - SUSPEND
+                      - QUOTA
+                      type: string
+                    target:
+                      description: Target identifies the federation party responsible
+                        for satisfying the rule's conditions.
+                      enum:
+                      - HOST
+                      - GUEST
+                      type: string
+                  required:
+                  - expression
+                  - id
+                  - target
+                  type: object
+                type: array
               state:
                 description: State of the resource discovery.
                 enum:
                 - FAILED
-                - TEMPORARY_FAILURE
+                - PENDING
                 - AVAILABLE
                 - LOCKED
                 - NOT_AVAILABLE
                 type: string
-            required:
-            - regions
-            - rules
             type: object
-            x-kubernetes-validations:
-            - message: PartnerDiscovery status rules must all be Set rules
-              rule: '!has(self.rules.Offer) && !has(self.rules.Agreement)'
         required:
         - spec
         type: object
