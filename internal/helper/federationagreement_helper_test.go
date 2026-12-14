@@ -1,0 +1,193 @@
+/*
+Copyright 2026.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package helper
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	policyv1alpha1 "github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/api/operator/v1alpha1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+)
+
+type federationAgreementTestClient struct {
+	createErr, deleteErr, statusErr error
+	created, deleted, statusSynced  bool
+}
+
+func (c *federationAgreementTestClient) CreateFederationAgreement(context.Context, *policyv1alpha1.FederationAgreement, *policyv1alpha1.PartnerDiscovery) error {
+	c.created = true
+	return c.createErr
+}
+
+func (c *federationAgreementTestClient) DeleteFederationAgreement(context.Context, *policyv1alpha1.FederationAgreement, *policyv1alpha1.PartnerDiscovery) error {
+	c.deleted = true
+	return c.deleteErr
+}
+
+func (c *federationAgreementTestClient) UpdateFederationAgreementStatus(context.Context, *policyv1alpha1.FederationAgreement, *policyv1alpha1.PartnerDiscovery) error {
+	c.statusSynced = true
+	return c.statusErr
+}
+
+func newFederationAgreementTestScheme(t *testing.T) *runtime.Scheme {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	if err := policyv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	return scheme
+}
+
+func newFederationAgreementTestDiscovery(relation policyv1alpha1.PartnerDiscoveryRelation, technology policyv1alpha1.PartnerDiscoveryTechnology, contextID string) *policyv1alpha1.PartnerDiscovery {
+	return &policyv1alpha1.PartnerDiscovery{
+		ObjectMeta: metav1.ObjectMeta{Name: "discovery-" + string(relation), Namespace: "ns", Labels: map[string]string{}},
+		Spec: policyv1alpha1.PartnerDiscoverySpec{
+			FederationData: &policyv1alpha1.FederationData{
+				RelationType: relation, TechnologyType: technology, OrigOPFederationId: "federation",
+				OrigOPCountryCode: "IT", K8sOptions: &policyv1alpha1.K8sOptions{Namespace: "remote"},
+			},
+		},
+		Status: policyv1alpha1.PartnerDiscoveryStatus{
+			LatestVersionId: "v1", PreAgreementContextId: contextID,
+		},
+	}
+}
+
+func newFederationAgreementTestAgreement(name string, relation policyv1alpha1.FederationAgreementRelation, contextID string) *policyv1alpha1.FederationAgreement {
+	return &policyv1alpha1.FederationAgreement{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "ns", Finalizers: []string{policyv1alpha1.FederationAgreementFinalizer}, Labels: map[string]string{}},
+		Spec: policyv1alpha1.FederationAgreementSpec{
+			RelationType: relation, LatestVersionId: "v1", PreAgreementContextId: contextID,
+		},
+	}
+}
+
+func TestFederationAgreementClientSelection(t *testing.T) {
+	k8sClient, restClient := &federationAgreementTestClient{}, &federationAgreementTestClient{}
+	if got := GetExternalFederationAgreementClient(k8sClient, restClient, false); got != k8sClient {
+		t.Fatal("expected K8s client")
+	}
+	if got := GetExternalFederationAgreementClient(k8sClient, restClient, true); got != restClient {
+		t.Fatal("expected REST client")
+	}
+}
+
+func TestGetPartnerDiscovery(t *testing.T) {
+	c := fake.NewClientBuilder().WithScheme(newFederationAgreementTestScheme(t)).WithObjects(
+		newFederationAgreementTestDiscovery(policyv1alpha1.PartnerDiscoveryRelationHost, policyv1alpha1.PartnerDiscoveryTechnologyK8s, "host-context"),
+		newFederationAgreementTestDiscovery(policyv1alpha1.PartnerDiscoveryRelationGuest, policyv1alpha1.PartnerDiscoveryTechnologyK8s, "guest-context"),
+	).Build()
+
+	discovery, err := GetPartnerDiscovery(context.Background(), c, policyv1alpha1.FederationAgreementRelationGuest, "v1", "guest-context", "ns")
+	if err != nil || discovery.Spec.FederationData.RelationType != policyv1alpha1.PartnerDiscoveryRelationGuest {
+		t.Fatalf("discovery = %v, err = %v", discovery, err)
+	}
+	if _, err := GetPartnerDiscovery(context.Background(), c, policyv1alpha1.FederationAgreementRelationGuest, "wrong-version", "guest-context", "ns"); err == nil {
+		t.Fatal("expected an error for an unmatched discovery")
+	}
+}
+
+func TestEnforceUniquePreAgreementContext(t *testing.T) {
+	first := newFederationAgreementTestAgreement("first", policyv1alpha1.FederationAgreementRelationHost, "shared")
+	duplicate := newFederationAgreementTestAgreement("duplicate", policyv1alpha1.FederationAgreementRelationGuest, "shared")
+	unique := newFederationAgreementTestAgreement("unique", policyv1alpha1.FederationAgreementRelationHost, "unique")
+	c := fake.NewClientBuilder().WithScheme(newFederationAgreementTestScheme(t)).WithObjects(first, duplicate, unique).Build()
+
+	if err := EnforceUniquePreAgreementContext(context.Background(), c, first); err == nil {
+		t.Fatal("expected duplicate context to be rejected")
+	}
+	if err := EnforceUniquePreAgreementContext(context.Background(), c, unique); err != nil {
+		t.Fatalf("unique context rejected: %v", err)
+	}
+}
+
+func TestDeleteFederationAgreement(t *testing.T) {
+	scheme := newFederationAgreementTestScheme(t)
+	parent := newFederationAgreementTestDiscovery(policyv1alpha1.PartnerDiscoveryRelationGuest, policyv1alpha1.PartnerDiscoveryTechnologyRest, "ctx")
+	parent.Status.LatestVersionId = "v1"
+	agreement := newFederationAgreementTestAgreement("agreement", policyv1alpha1.FederationAgreementRelationGuest, "ctx")
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(parent).Build()
+	k8sClient, restClient := &federationAgreementTestClient{}, &federationAgreementTestClient{}
+
+	if _, err := DeleteFederationAgreement(context.Background(), c, agreement, true, k8sClient, restClient); err != nil {
+		t.Fatal(err)
+	}
+	if k8sClient.deleted || !restClient.deleted || len(agreement.Finalizers) != 0 {
+		t.Fatalf("deleted (k8s, rest) = (%v, %v), finalizers = %v", k8sClient.deleted, restClient.deleted, agreement.Finalizers)
+	}
+
+	agreement = newFederationAgreementTestAgreement("agreement", policyv1alpha1.FederationAgreementRelationHost, "ctx")
+	_, err := DeleteFederationAgreement(context.Background(), c, agreement, false, k8sClient, restClient)
+	if err != nil || len(agreement.Finalizers) != 0 {
+		t.Fatalf("host deletion: err = %v, finalizers = %v", err, agreement.Finalizers)
+	}
+
+	restClient.deleteErr = errors.New("delete failed")
+	agreement = newFederationAgreementTestAgreement("agreement", policyv1alpha1.FederationAgreementRelationGuest, "ctx")
+	if _, err := DeleteFederationAgreement(context.Background(), c, agreement, true, k8sClient, restClient); err == nil {
+		t.Fatal("expected remote delete error")
+	}
+	if len(agreement.Finalizers) == 0 {
+		t.Fatal("finalizer must remain after remote delete failure")
+	}
+}
+
+func TestInitializeAndReconcileFederationAgreement(t *testing.T) {
+	discovery := newFederationAgreementTestDiscovery(policyv1alpha1.PartnerDiscoveryRelationGuest, policyv1alpha1.PartnerDiscoveryTechnologyK8s, "ctx")
+	agreement := newFederationAgreementTestAgreement("agreement", policyv1alpha1.FederationAgreementRelationGuest, "ctx")
+	client := &federationAgreementTestClient{}
+
+	if _, err := InitializeGuestFederationAgreement(context.Background(), agreement, discovery, client); err != nil {
+		t.Fatal(err)
+	}
+	if !client.created || agreement.Status.State != policyv1alpha1.FederationAgreementStateNotAvailable {
+		t.Fatalf("created = %v, state = %q", client.created, agreement.Status.State)
+	}
+	client.createErr = errors.New("create failed")
+	if _, err := InitializeGuestFederationAgreement(context.Background(), agreement, discovery, client); err == nil {
+		t.Fatal("expected create error")
+	}
+
+	host := newFederationAgreementTestAgreement("host", policyv1alpha1.FederationAgreementRelationHost, "ctx")
+	if _, err := InitializeHostFederationAgreement(host, discovery); err != nil || host.Status.State != policyv1alpha1.FederationAgreementStateAvailable {
+		t.Fatalf("host state = %q, err = %v", host.Status.State, err)
+	}
+
+	client = &federationAgreementTestClient{}
+	if _, err := ReconcileHostFederationAgreement(context.Background(), host, discovery, client, false); err != nil || client.statusSynced {
+		t.Fatalf("K8s host: statusSynced = %v, err = %v", client.statusSynced, err)
+	}
+	if _, err := ReconcileHostFederationAgreement(context.Background(), host, discovery, client, true); err != nil || !client.statusSynced {
+		t.Fatalf("REST host: statusSynced = %v, err = %v", client.statusSynced, err)
+	}
+
+	client = &federationAgreementTestClient{}
+	if _, err := ReconcileGuestFederationAgreement(context.Background(), agreement, discovery, client, true); err != nil || client.statusSynced {
+		t.Fatalf("REST guest: statusSynced = %v, err = %v", client.statusSynced, err)
+	}
+	if _, err := ReconcileGuestFederationAgreement(context.Background(), agreement, discovery, client, false); err != nil || !client.statusSynced {
+		t.Fatalf("K8s guest: statusSynced = %v, err = %v", client.statusSynced, err)
+	}
+	client.statusErr = errors.New("status failed")
+	if _, err := ReconcileGuestFederationAgreement(context.Background(), agreement, discovery, client, false); err == nil {
+		t.Fatal("expected status sync error")
+	}
+}

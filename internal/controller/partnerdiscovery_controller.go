@@ -28,20 +28,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	policyv1alpha1 "github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/api/operator/v1alpha1"
+	. "github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/internal/helper"
 	"github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/internal/k8s"
 )
-
-// ExternalPartnerDiscoveryClient abstracts the REST and remote-Kubernetes operations for a PartnerDiscovery.
-type ExternalPartnerDiscoveryClient interface {
-	// CreatePartnerDiscovery creates or applies the HOST copy for a guest resource.
-	CreatePartnerDiscovery(context.Context, *policyv1alpha1.PartnerDiscovery) error
-	// RenewPartnerDiscovery sends the guest's manual renewal request to the HOST copy.
-	RenewPartnerDiscovery(context.Context, *policyv1alpha1.PartnerDiscovery) error
-	// DeletePartnerDiscovery removes the HOST copy created for a guest resource.
-	DeletePartnerDiscovery(context.Context, *policyv1alpha1.PartnerDiscovery) error
-	// UpdatePartnerDiscoveryStatus synchronizes status from the selected transport.
-	UpdatePartnerDiscoveryStatus(context.Context, *policyv1alpha1.PartnerDiscovery) error
-}
 
 // PartnerDiscoveryReconciler reconciles a PartnerDiscovery object
 type PartnerDiscoveryReconciler struct {
@@ -131,10 +120,10 @@ func (r *PartnerDiscoveryReconciler) Reconcile(ctx context.Context, req ctrl.Req
 
 	// Handle deletion.
 	if !discovery.GetDeletionTimestamp().IsZero() {
-		return r.deletePartnerDiscovery(ctx, &discovery, isGuest, isRest)
+		return DeletePartnerDiscovery(ctx, &discovery, isGuest, isRest, r.K8sClient, r.RestClient)
 	}
 
-	externalClient := r.getExternalClient(isRest)
+	externalClient := GetExternalPartnerDiscoveryClient(r.K8sClient, r.RestClient, isRest)
 
 	// Add the finalizer before normal reconciliation.
 	if controllerutil.AddFinalizer(&discovery, policyv1alpha1.PartnerDiscoveryFinalizer) {
@@ -149,17 +138,18 @@ func (r *PartnerDiscoveryReconciler) Reconcile(ctx context.Context, req ctrl.Req
 
 	// Initialize new PartnerDiscovery resources.
 	if discovery.Status.State == "" {
+		setResourceID(discovery.Labels, policyv1alpha1.PartnerDiscoveryIdLabel, "discovery", federationData.OrigOPFederationId, federationData.OrigOPCountryCode)
 		if isGuest {
-			return r.initializeGuestPartnerDiscovery(ctx, &discovery, externalClient)
+			return InitializeGuestPartnerDiscovery(ctx, &discovery, externalClient)
 		}
-		return r.initializeHostPartnerDiscovery(&discovery)
+		return InitializeHostPartnerDiscovery(&discovery)
 	}
 
 	// Handle existing PartnerDiscovery resources.
 	if isGuest {
-		return r.reconcileGuestPartnerDiscovery(ctx, &discovery, externalClient, isRest)
+		return ReconcileGuestPartnerDiscovery(ctx, &discovery, externalClient, isRest, r.Client, r.Scheme)
 	}
-	return r.reconcileHostPartnerDiscovery(ctx, &discovery, externalClient, isRest)
+	return ReconcileHostPartnerDiscovery(ctx, &discovery, externalClient, isRest)
 }
 
 // SetupWithManager sets up the controller with the Manager.

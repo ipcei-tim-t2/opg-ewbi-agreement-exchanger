@@ -18,7 +18,6 @@ package controller
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/google/uuid"
@@ -95,26 +94,41 @@ var _ = Describe("FederationAgreement Controller", func() {
 		})
 
 		AfterEach(func() {
-			// TODO(user): Cleanup logic after each test, like removing the resource instance.
-			resource := &policyv1alpha1.FederationAgreement{}
-			err := k8sClient.Get(ctx, typeNamespacedName, resource)
-			Expect(err).NotTo(HaveOccurred())
+			By("cleaning up the FederationAgreement")
+			agreement := &policyv1alpha1.FederationAgreement{}
+			err := k8sClient.Get(ctx, typeNamespacedName, agreement)
+			if err == nil {
+				if len(agreement.Finalizers) > 0 {
+					agreement.Finalizers = nil
+					Expect(k8sClient.Update(ctx, agreement)).To(Succeed())
+				}
+				Expect(k8sClient.Delete(ctx, agreement)).To(Succeed())
+			} else {
+				Expect(apierrors.IsNotFound(err)).To(BeTrue(), "get FederationAgreement: %v", err)
+			}
 
-			By("Cleanup the specific resource instance FederationAgreement")
-			Expect(k8sClient.Delete(ctx, resource)).To(Succeed())
+			By("cleaning up the parent PartnerDiscovery")
+			discoveryKey := types.NamespacedName{Name: "test-discovery", Namespace: resourceNamespace}
+			discovery := &policyv1alpha1.PartnerDiscovery{}
+			err = k8sClient.Get(ctx, discoveryKey, discovery)
+			if err == nil {
+				if len(discovery.Finalizers) > 0 {
+					discovery.Finalizers = nil
+					Expect(k8sClient.Update(ctx, discovery)).To(Succeed())
+				}
+				Expect(k8sClient.Delete(ctx, discovery)).To(Succeed())
+			} else {
+				Expect(apierrors.IsNotFound(err)).To(BeTrue(), "get PartnerDiscovery: %v", err)
+			}
 		})
 		It("should successfully reconcile the resource", func() {
-			_, err := getPartnerDiscovery(ctx, k8sClient,
-				policyv1alpha1.FederationAgreementRelationHost, "version-a", "wrong-context", resourceNamespace)
-			Expect(err).To(HaveOccurred())
-
 			By("Reconciling the created resource")
 			controllerReconciler := &FederationAgreementReconciler{
 				Client: k8sClient,
 				Scheme: k8sClient.Scheme(),
 			}
 
-			_, err = controllerReconciler.Reconcile(ctx, reconcile.Request{
+			_, err := controllerReconciler.Reconcile(ctx, reconcile.Request{
 				NamespacedName: typeNamespacedName,
 			})
 			Expect(err).NotTo(HaveOccurred())
@@ -132,15 +146,33 @@ var _ = Describe("FederationAgreement Controller", func() {
 				"agreement-" + uuid.NewSHA1(uuid.Nil, []byte("test-federationIT")).String(),
 			))
 		})
-		AfterEach(func() {
-			discovery := &policyv1alpha1.PartnerDiscovery{}
-			err := k8sClient.Get(ctx, types.NamespacedName{Name: "test-discovery", Namespace: resourceNamespace}, discovery)
-			if err == nil {
-				Expect(k8sClient.Delete(ctx, discovery)).To(Succeed())
-			}
-		})
 	})
 })
+
+func newTestFederationAgreement(name string, relation policyv1alpha1.FederationAgreementRelation, contextID string) *policyv1alpha1.FederationAgreement {
+	return &policyv1alpha1.FederationAgreement{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:       name,
+			Namespace:  "ns",
+			Labels:     map[string]string{},
+			Finalizers: []string{policyv1alpha1.FederationAgreementFinalizer},
+		},
+		Spec: policyv1alpha1.FederationAgreementSpec{
+			RelationType:          relation,
+			LatestVersionId:       "v1",
+			PreAgreementContextId: contextID,
+		},
+	}
+}
+
+func newTestParentDiscovery(relation policyv1alpha1.PartnerDiscoveryRelation, technology policyv1alpha1.PartnerDiscoveryTechnology, contextID string) *policyv1alpha1.PartnerDiscovery {
+	discovery := newTestPartnerDiscovery(relation, technology)
+	discovery.Name = "parent-" + string(relation)
+	discovery.Status.LatestVersionId = "v1"
+	discovery.Status.PreAgreementContextId = contextID
+	discovery.Status.State = policyv1alpha1.PartnerDiscoveryStateAvailable
+	return discovery
+}
 
 func TestFederationAgreementRejectsDuplicateContextForHostAndGuest(t *testing.T) {
 	tests := []struct {
@@ -209,279 +241,6 @@ func TestFederationAgreementRejectsDuplicateContextForHostAndGuest(t *testing.T)
 			}
 		})
 	}
-}
-
-type federationAgreementMockClient struct {
-	created      bool
-	deleted      bool
-	statusSynced bool
-	createErr    error
-	deleteErr    error
-	statusErr    error
-}
-
-func (m *federationAgreementMockClient) CreateFederationAgreement(context.Context, *policyv1alpha1.FederationAgreement, *policyv1alpha1.PartnerDiscovery) error {
-	m.created = true
-	return m.createErr
-}
-
-func (m *federationAgreementMockClient) DeleteFederationAgreement(context.Context, *policyv1alpha1.FederationAgreement, *policyv1alpha1.PartnerDiscovery) error {
-	m.deleted = true
-	return m.deleteErr
-}
-
-func (m *federationAgreementMockClient) UpdateFederationAgreementStatus(context.Context, *policyv1alpha1.FederationAgreement, *policyv1alpha1.PartnerDiscovery) error {
-	m.statusSynced = true
-	return m.statusErr
-}
-
-func newTestFederationAgreement(name string, relation policyv1alpha1.FederationAgreementRelation, contextID string) *policyv1alpha1.FederationAgreement {
-	return &policyv1alpha1.FederationAgreement{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:       name,
-			Namespace:  "ns",
-			Labels:     map[string]string{},
-			Finalizers: []string{policyv1alpha1.FederationAgreementFinalizer},
-		},
-		Spec: policyv1alpha1.FederationAgreementSpec{
-			RelationType:          relation,
-			LatestVersionId:       "v1",
-			PreAgreementContextId: contextID,
-		},
-	}
-}
-
-func newTestParentDiscovery(relation policyv1alpha1.PartnerDiscoveryRelation, technology policyv1alpha1.PartnerDiscoveryTechnology, contextID string) *policyv1alpha1.PartnerDiscovery {
-	discovery := newTestPartnerDiscovery(relation, technology)
-	discovery.Name = "parent-" + string(relation)
-	discovery.Status.LatestVersionId = "v1"
-	discovery.Status.PreAgreementContextId = contextID
-	discovery.Status.State = policyv1alpha1.PartnerDiscoveryStateAvailable
-	return discovery
-}
-
-func TestFederationAgreementGetExternalClient(t *testing.T) {
-	k8sStub := &federationAgreementMockClient{}
-	restStub := &federationAgreementMockClient{}
-	r := &FederationAgreementReconciler{K8sClient: k8sStub, RestClient: restStub}
-
-	if got := r.getExternalClient(false); got != k8sStub {
-		t.Fatal("expected K8sClient when isRest is false")
-	}
-	if got := r.getExternalClient(true); got != restStub {
-		t.Fatal("expected RestClient when isRest is true")
-	}
-}
-
-func TestGetPartnerDiscoveryHelper(t *testing.T) {
-	scheme := newControllerTestScheme(t)
-	withoutFederationData := &policyv1alpha1.PartnerDiscovery{ObjectMeta: metav1.ObjectMeta{Name: "empty", Namespace: "ns"}}
-	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
-		withoutFederationData,
-		newTestParentDiscovery(policyv1alpha1.PartnerDiscoveryRelationHost, policyv1alpha1.PartnerDiscoveryTechnologyK8s, "context-a"),
-		newTestParentDiscovery(policyv1alpha1.PartnerDiscoveryRelationGuest, policyv1alpha1.PartnerDiscoveryTechnologyK8s, "context-a"),
-	).Build()
-
-	tests := []struct {
-		name     string
-		relation policyv1alpha1.FederationAgreementRelation
-		version  string
-		context  string
-		wantName string
-	}{
-		{"host agreement finds the host discovery", policyv1alpha1.FederationAgreementRelationHost, "v1", "context-a", "parent-HOST"},
-		{"guest agreement finds the guest discovery", policyv1alpha1.FederationAgreementRelationGuest, "v1", "context-a", "parent-GUEST"},
-		{"unknown context is not found", policyv1alpha1.FederationAgreementRelationHost, "v1", "other", ""},
-		{"unknown version is not found", policyv1alpha1.FederationAgreementRelationHost, "v2", "context-a", ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := getPartnerDiscovery(context.Background(), c, tt.relation, tt.version, tt.context, "ns")
-			if tt.wantName == "" {
-				if err == nil {
-					t.Fatalf("expected an error, got %v", got)
-				}
-				return
-			}
-			if err != nil || got.Name != tt.wantName {
-				t.Fatalf("discovery = %v, err = %v; want %s", got, err, tt.wantName)
-			}
-		})
-	}
-}
-
-func TestEnforceUniquePreAgreementContextHelper(t *testing.T) {
-	scheme := newControllerTestScheme(t)
-	first := newTestFederationAgreement("first", policyv1alpha1.FederationAgreementRelationHost, "context-1")
-	duplicate := newTestFederationAgreement("duplicate", policyv1alpha1.FederationAgreementRelationGuest, "context-1")
-	unique := newTestFederationAgreement("unique", policyv1alpha1.FederationAgreementRelationHost, "context-2")
-	otherNamespace := newTestFederationAgreement("other", policyv1alpha1.FederationAgreementRelationHost, "context-3")
-	otherNamespace.Namespace = "elsewhere"
-	sameContextOtherNamespace := newTestFederationAgreement("same", policyv1alpha1.FederationAgreementRelationHost, "context-3")
-	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(first, duplicate, unique, otherNamespace, sameContextOtherNamespace).Build()
-
-	if err := enforceUniquePreAgreementContext(context.Background(), c, first); err == nil {
-		t.Fatal("expected a duplicate context to be rejected")
-	}
-	if err := enforceUniquePreAgreementContext(context.Background(), c, unique); err != nil {
-		t.Fatalf("unique context rejected: %v", err)
-	}
-	if err := enforceUniquePreAgreementContext(context.Background(), c, sameContextOtherNamespace); err != nil {
-		t.Fatalf("a context used in another namespace must be accepted: %v", err)
-	}
-}
-
-func TestDeleteFederationAgreementHelper(t *testing.T) {
-	scheme := newControllerTestScheme(t)
-	tests := []struct {
-		name         string
-		isGuest      bool
-		technology   policyv1alpha1.PartnerDiscoveryTechnology
-		withParent   bool
-		deleteErr    error
-		wantK8s      bool
-		wantRest     bool
-		wantErr      bool
-		wantFinalize bool
-	}{
-		{name: "host removes only the finalizer", wantFinalize: true},
-		{name: "guest on K8s deletes through the K8s client", isGuest: true, technology: policyv1alpha1.PartnerDiscoveryTechnologyK8s, withParent: true, wantK8s: true, wantFinalize: true},
-		{name: "guest on REST deletes through the REST client", isGuest: true, technology: policyv1alpha1.PartnerDiscoveryTechnologyRest, withParent: true, wantRest: true, wantFinalize: true},
-		{name: "guest without parent discovery keeps the finalizer", isGuest: true, wantErr: true},
-		{name: "guest keeps finalizer when remote deletion fails", isGuest: true, technology: policyv1alpha1.PartnerDiscoveryTechnologyK8s, withParent: true, deleteErr: errors.New("boom"), wantK8s: true, wantErr: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			builder := fake.NewClientBuilder().WithScheme(scheme)
-			if tt.withParent {
-				builder = builder.WithObjects(newTestParentDiscovery(policyv1alpha1.PartnerDiscoveryRelationGuest, tt.technology, "context-a"))
-			}
-			agreement := newTestFederationAgreement("agreement", policyv1alpha1.FederationAgreementRelationHost, "context-a")
-			if tt.isGuest {
-				agreement.Spec.RelationType = policyv1alpha1.FederationAgreementRelationGuest
-			}
-			k8sStub := &federationAgreementMockClient{deleteErr: tt.deleteErr}
-			restStub := &federationAgreementMockClient{deleteErr: tt.deleteErr}
-			r := &FederationAgreementReconciler{
-				Client:     builder.Build(),
-				Scheme:     scheme,
-				K8sClient:  k8sStub,
-				RestClient: restStub,
-			}
-
-			_, err := r.deleteFederationAgreement(context.Background(), agreement, tt.isGuest)
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("error = %v, wantErr %v", err, tt.wantErr)
-			}
-			if k8sStub.deleted != tt.wantK8s || restStub.deleted != tt.wantRest {
-				t.Fatalf("k8s deleted = %v, rest deleted = %v; want %v, %v", k8sStub.deleted, restStub.deleted, tt.wantK8s, tt.wantRest)
-			}
-			if removed := len(agreement.Finalizers) == 0; removed != tt.wantFinalize {
-				t.Fatalf("finalizer removed = %v, want %v", removed, tt.wantFinalize)
-			}
-		})
-	}
-}
-
-func TestInitializeHostFederationAgreementHelper(t *testing.T) {
-	agreement := newTestFederationAgreement("agreement", policyv1alpha1.FederationAgreementRelationHost, "context-a")
-	discovery := newTestParentDiscovery(policyv1alpha1.PartnerDiscoveryRelationHost, policyv1alpha1.PartnerDiscoveryTechnologyK8s, "context-a")
-	r := &FederationAgreementReconciler{}
-
-	if _, err := r.initializeHostFederationAgreement(agreement, discovery); err != nil {
-		t.Fatal(err)
-	}
-	if agreement.Labels[policyv1alpha1.FederationAgreementIdLabel] == "" {
-		t.Fatal("expected the resource ID label to be set")
-	}
-	if agreement.Status.State != policyv1alpha1.FederationAgreementStateAvailable {
-		t.Fatalf("state = %q, want AVAILABLE", agreement.Status.State)
-	}
-}
-
-func TestInitializeGuestFederationAgreementHelper(t *testing.T) {
-	agreement := newTestFederationAgreement("agreement", policyv1alpha1.FederationAgreementRelationGuest, "context-a")
-	discovery := newTestParentDiscovery(policyv1alpha1.PartnerDiscoveryRelationGuest, policyv1alpha1.PartnerDiscoveryTechnologyK8s, "context-a")
-	stub := &federationAgreementMockClient{}
-	r := &FederationAgreementReconciler{}
-
-	if _, err := r.initializeGuestFederationAgreement(context.Background(), agreement, discovery, stub); err != nil {
-		t.Fatal(err)
-	}
-	if !stub.created {
-		t.Fatal("expected the remote copy to be created")
-	}
-	if agreement.Labels[policyv1alpha1.FederationAgreementIdLabel] == "" {
-		t.Fatal("expected the resource ID label to be set")
-	}
-	if agreement.Status.State != policyv1alpha1.FederationAgreementStateNotAvailable {
-		t.Fatalf("state = %q, want NOT_AVAILABLE", agreement.Status.State)
-	}
-
-	stub.createErr = errors.New("boom")
-	if _, err := r.initializeGuestFederationAgreement(context.Background(), agreement, discovery, stub); err == nil {
-		t.Fatal("expected the remote creation error to be returned")
-	}
-}
-
-func TestReconcileHostFederationAgreementHelper(t *testing.T) {
-	agreement := newTestFederationAgreement("agreement", policyv1alpha1.FederationAgreementRelationHost, "context-a")
-	discovery := newTestParentDiscovery(policyv1alpha1.PartnerDiscoveryRelationHost, policyv1alpha1.PartnerDiscoveryTechnologyK8s, "context-a")
-	r := &FederationAgreementReconciler{}
-
-	t.Run("K8s hosts rely on the remote watcher", func(t *testing.T) {
-		stub := &federationAgreementMockClient{}
-		if _, err := r.reconcileHostFederationAgreement(context.Background(), agreement, discovery, stub, false); err != nil {
-			t.Fatal(err)
-		}
-		if stub.statusSynced {
-			t.Fatal("K8s hosts must not poll the remote status")
-		}
-	})
-
-	t.Run("REST hosts update the status through the callback", func(t *testing.T) {
-		stub := &federationAgreementMockClient{}
-		if _, err := r.reconcileHostFederationAgreement(context.Background(), agreement, discovery, stub, true); err != nil {
-			t.Fatal(err)
-		}
-		if !stub.statusSynced {
-			t.Fatal("expected the REST callback to update the status")
-		}
-		stub.statusErr = errors.New("boom")
-		if _, err := r.reconcileHostFederationAgreement(context.Background(), agreement, discovery, stub, true); err == nil {
-			t.Fatal("expected the callback error to be returned")
-		}
-	})
-}
-
-func TestReconcileGuestFederationAgreementHelper(t *testing.T) {
-	agreement := newTestFederationAgreement("agreement", policyv1alpha1.FederationAgreementRelationGuest, "context-a")
-	discovery := newTestParentDiscovery(policyv1alpha1.PartnerDiscoveryRelationGuest, policyv1alpha1.PartnerDiscoveryTechnologyK8s, "context-a")
-	r := &FederationAgreementReconciler{}
-
-	t.Run("REST guests wait for callbacks", func(t *testing.T) {
-		stub := &federationAgreementMockClient{}
-		if _, err := r.reconcileGuestFederationAgreement(context.Background(), agreement, discovery, stub, true); err != nil {
-			t.Fatal(err)
-		}
-		if stub.statusSynced {
-			t.Fatal("REST guests must not contact the host")
-		}
-	})
-
-	t.Run("K8s guests read the status from the host", func(t *testing.T) {
-		stub := &federationAgreementMockClient{}
-		if _, err := r.reconcileGuestFederationAgreement(context.Background(), agreement, discovery, stub, false); err != nil {
-			t.Fatal(err)
-		}
-		if !stub.statusSynced {
-			t.Fatal("expected the host status to be synchronized")
-		}
-		stub.statusErr = errors.New("boom")
-		if _, err := r.reconcileGuestFederationAgreement(context.Background(), agreement, discovery, stub, false); err == nil {
-			t.Fatal("expected the sync error to be returned")
-		}
-	})
 }
 
 func TestFederationAgreementReconcileWaitsForAvailablePartnerDiscovery(t *testing.T) {

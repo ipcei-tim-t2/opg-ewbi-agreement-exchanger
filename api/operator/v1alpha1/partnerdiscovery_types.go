@@ -44,11 +44,11 @@ const (
 	PartnerDiscoveryTechnologyRest PartnerDiscoveryTechnology = "REST"
 
 	// states
-	PartnerDiscoveryStateFailed           PartnerDiscoveryState = "FAILED"
-	PartnerDiscoveryStatePending          PartnerDiscoveryState = "PENDING"
-	PartnerDiscoveryStateAvailable        PartnerDiscoveryState = "AVAILABLE"
-	PartnerDiscoveryStateLocked           PartnerDiscoveryState = "LOCKED"
-	PartnerDiscoveryStateNotAvailable     PartnerDiscoveryState = "NOT_AVAILABLE"
+	PartnerDiscoveryStateFailed       PartnerDiscoveryState = "FAILED"
+	PartnerDiscoveryStatePending      PartnerDiscoveryState = "PENDING"
+	PartnerDiscoveryStateAvailable    PartnerDiscoveryState = "AVAILABLE"
+	PartnerDiscoveryStateLocked       PartnerDiscoveryState = "LOCKED"
+	PartnerDiscoveryStateNotAvailable PartnerDiscoveryState = "NOT_AVAILABLE"
 
 	// bypass negotiation states
 	PartnerDiscoveryBypassNegotiationPending  PartnerDiscoveryBypassNegotiation = "PENDING"

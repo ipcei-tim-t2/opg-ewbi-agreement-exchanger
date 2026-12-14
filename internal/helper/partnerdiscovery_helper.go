@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package controller
+package helper
 
 import (
 	"context"
@@ -22,34 +22,40 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	policyv1alpha1 "github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/api/operator/v1alpha1"
+	"github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/internal/k8s"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
-
-	policyv1alpha1 "github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/api/operator/v1alpha1"
-	"github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/internal/k8s"
 )
 
 const (
-	// contextLifetime defines the duration for which a context remains valid before it expires.
-	contextLifetime = 7 * 24 * time.Hour
-	// The renewal lead time is set to one hour before the expiry date.
-	contextRenewalLead = time.Hour
+	ContextLifetime    = 7 * 24 * time.Hour
+	ContextRenewalLead = time.Hour
 )
 
-// getExternalClient selects the transport implementation configured for this reconciler.
-func (r *PartnerDiscoveryReconciler) getExternalClient(isRest bool) ExternalPartnerDiscoveryClient {
-	if isRest {
-		return r.RestClient
-	}
-	return r.K8sClient
+// ExternalPartnerDiscoveryClient abstracts transport operations for a PartnerDiscovery.
+type ExternalPartnerDiscoveryClient interface {
+	CreatePartnerDiscovery(context.Context, *policyv1alpha1.PartnerDiscovery) error
+	RenewPartnerDiscovery(context.Context, *policyv1alpha1.PartnerDiscovery) error
+	DeletePartnerDiscovery(context.Context, *policyv1alpha1.PartnerDiscovery) error
+	UpdatePartnerDiscoveryStatus(context.Context, *policyv1alpha1.PartnerDiscovery) error
 }
 
-// deletePartnerDiscovery deletes the remote guest copy when needed and removes the local finalizer.
-func (r *PartnerDiscoveryReconciler) deletePartnerDiscovery(ctx context.Context, discovery *policyv1alpha1.PartnerDiscovery, isGuest, isRest bool) (ctrl.Result, error) {
+// GetExternalPartnerDiscoveryClient selects the configured transport client.
+func GetExternalPartnerDiscoveryClient(k8sClient, restClient ExternalPartnerDiscoveryClient, isRest bool) ExternalPartnerDiscoveryClient {
+	if isRest {
+		return restClient
+	}
+	return k8sClient
+}
+
+// DeletePartnerDiscovery deletes the remote guest copy when needed and removes the local finalizer.
+func DeletePartnerDiscovery(ctx context.Context, discovery *policyv1alpha1.PartnerDiscovery, isGuest, isRest bool, k8sClient, restClient ExternalPartnerDiscoveryClient) (ctrl.Result, error) {
 	if isGuest {
-		externalClient := r.getExternalClient(isRest)
+		externalClient := GetExternalPartnerDiscoveryClient(k8sClient, restClient, isRest)
 		if err := externalClient.DeletePartnerDiscovery(ctx, discovery); err != nil {
 			ctrl.Log.Error(err, ">>> [PartnerDiscovery] Error during the deletion.", "name", discovery.Name, "namespace", discovery.Namespace)
 			return ctrl.Result{}, err
@@ -61,9 +67,8 @@ func (r *PartnerDiscoveryReconciler) deletePartnerDiscovery(ctx context.Context,
 	return ctrl.Result{}, nil
 }
 
-// initializeGuestPartnerDiscovery sets the initial guest state and creates the remote resource.
-func (r *PartnerDiscoveryReconciler) initializeGuestPartnerDiscovery(ctx context.Context, discovery *policyv1alpha1.PartnerDiscovery, externalClient ExternalPartnerDiscoveryClient) (ctrl.Result, error) {
-	setResourceID(discovery.Labels, policyv1alpha1.PartnerDiscoveryIdLabel, "discovery", discovery.Spec.FederationData.OrigOPFederationId, discovery.Spec.FederationData.OrigOPCountryCode)
+// InitializeGuestPartnerDiscovery sets the initial guest state and creates the remote resource.
+func InitializeGuestPartnerDiscovery(ctx context.Context, discovery *policyv1alpha1.PartnerDiscovery, externalClient ExternalPartnerDiscoveryClient) (ctrl.Result, error) {
 	discovery.Status.State = policyv1alpha1.PartnerDiscoveryStateNotAvailable
 	ctrl.Log.Info(">>> [PartnerDiscovery] Initialized guest state to NOT_AVAILABLE.", "name", discovery.Name, "namespace", discovery.Namespace)
 	if err := externalClient.CreatePartnerDiscovery(ctx, discovery); err != nil {
@@ -74,10 +79,8 @@ func (r *PartnerDiscoveryReconciler) initializeGuestPartnerDiscovery(ctx context
 	return ctrl.Result{}, nil
 }
 
-// initializeHostPartnerDiscovery sets the initial host state and context.
-func (r *PartnerDiscoveryReconciler) initializeHostPartnerDiscovery(discovery *policyv1alpha1.PartnerDiscovery) (ctrl.Result, error) {
-	setResourceID(discovery.Labels, policyv1alpha1.PartnerDiscoveryIdLabel, "discovery", discovery.Spec.FederationData.OrigOPFederationId, discovery.Spec.FederationData.OrigOPCountryCode)
-	// Initialize Host bypass negotiation value
+// InitializeHostPartnerDiscovery sets the initial host state and context.
+func InitializeHostPartnerDiscovery(discovery *policyv1alpha1.PartnerDiscovery) (ctrl.Result, error) {
 	if discovery.Status.BypassNegotiation == "" {
 		if discovery.Spec.FederationData.PolicyId == "" {
 			discovery.Status.BypassNegotiation = policyv1alpha1.PartnerDiscoveryBypassNegotiationDenied
@@ -86,7 +89,6 @@ func (r *PartnerDiscoveryReconciler) initializeHostPartnerDiscovery(discovery *p
 		}
 	}
 	isBypassAccepted := discovery.Status.BypassNegotiation == policyv1alpha1.PartnerDiscoveryBypassNegotiationAccepted
-	// Initialize Host state
 	switch {
 	case isBypassAccepted:
 		discovery.Status.State = policyv1alpha1.PartnerDiscoveryStateAvailable
@@ -98,18 +100,16 @@ func (r *PartnerDiscoveryReconciler) initializeHostPartnerDiscovery(discovery *p
 		discovery.Status.State = policyv1alpha1.PartnerDiscoveryStateAvailable
 		ctrl.Log.Info(">>> [PartnerDiscovery] Initialized host state to AVAILABLE.", "name", discovery.Name, "namespace", discovery.Namespace)
 	}
-	// Reconcile the Host context and determine if a requeue is necessary.
-	requeueAfter, ok := r.reconcileHostContext(discovery, isBypassAccepted)
+	requeueAfter, ok := ReconcileHostContext(discovery, isBypassAccepted)
 	if !ok {
 		return ctrl.Result{}, nil
 	}
 	return ctrl.Result{RequeueAfter: requeueAfter}, nil
 }
 
-// reconcileHostContext creates the required context IDs and schedules context renewal.
-func (r *PartnerDiscoveryReconciler) reconcileHostContext(discovery *policyv1alpha1.PartnerDiscovery, isBypassAccepted bool) (time.Duration, bool) {
+// ReconcileHostContext creates the required context IDs and schedules context renewal.
+func ReconcileHostContext(discovery *policyv1alpha1.PartnerDiscovery, isBypassAccepted bool) (time.Duration, bool) {
 	preAgreementContextID := discovery.Status.PreAgreementContextId
-	// Generate a pre-agreement context ID if it doesn't exist.
 	if preAgreementContextID == "" {
 		federationData := discovery.Spec.FederationData
 		preAgreementContextID = uuid.NewSHA1(uuid.Nil, []byte(
@@ -126,58 +126,46 @@ func (r *PartnerDiscoveryReconciler) reconcileHostContext(discovery *policyv1alp
 	} else if discovery.Status.PreAgreementContextId == "" {
 		discovery.Status.PreAgreementContextId = preAgreementContextID
 	}
-
-	return reconcileContextExpiry(discovery, time.Now())
+	return ReconcileContextExpiry(discovery, time.Now())
 }
 
-// reconcileContextExpiry updates the context expiry schedule and returns the next requeue delay.
-func reconcileContextExpiry(discovery *policyv1alpha1.PartnerDiscovery, now time.Time) (time.Duration, bool) {
-	// Require InitialDate as the reference for expiry and renewal calculations.
+// ReconcileContextExpiry updates the context expiry schedule and returns the next requeue delay.
+func ReconcileContextExpiry(discovery *policyv1alpha1.PartnerDiscovery, now time.Time) (time.Duration, bool) {
 	if discovery.Spec.FederationData.InitialDate.IsZero() {
 		ctrl.Log.Info("Cannot manage context expiry", "reason", "federationData.initialDate is required", "name", discovery.Name, "namespace", discovery.Namespace)
 		return 0, false
 	}
 	expiryDate := &discovery.Status.ContextExpiryDate
 	renewalDate := &discovery.Status.ContextRenewalDate
-
-	// A locked context is reactivated only when a renewal was requested.
 	if discovery.Status.State == policyv1alpha1.PartnerDiscoveryStateLocked {
 		if discovery.Annotations[policyv1alpha1.PartnerDiscoveryRenewalAnnotation] != "required" {
 			return 0, true
 		}
 		discovery.Status.State = policyv1alpha1.PartnerDiscoveryStateAvailable
-		*expiryDate = metav1.NewTime(now.Add(contextLifetime))
-		*renewalDate = metav1.NewTime(now.Add(contextLifetime - contextRenewalLead))
+		*expiryDate = metav1.NewTime(now.Add(ContextLifetime))
+		*renewalDate = metav1.NewTime(now.Add(ContextLifetime - ContextRenewalLead))
 		discovery.Annotations[policyv1alpha1.PartnerDiscoveryRenewalAnnotation] = "not-required"
 		ctrl.Log.Info(">>> [PartnerDiscovery] Accepted manual renewal and reactivated the context.", "name", discovery.Name, "namespace", discovery.Namespace)
 		return renewalDate.Sub(now) + time.Second, true
 	}
-
-	// Initialize the expiry and renewal dates from InitialDate.
 	if expiryDate.IsZero() || renewalDate.IsZero() {
 		initialDate := discovery.Spec.FederationData.InitialDate.Time
-		*expiryDate = metav1.NewTime(initialDate.Add(contextLifetime))
-		*renewalDate = metav1.NewTime(initialDate.Add(contextLifetime - contextRenewalLead))
+		*expiryDate = metav1.NewTime(initialDate.Add(ContextLifetime))
+		*renewalDate = metav1.NewTime(initialDate.Add(ContextLifetime - ContextRenewalLead))
 	}
-
-	// Renew an active context only when requested during its renewal window.
 	if discovery.Annotations[policyv1alpha1.PartnerDiscoveryRenewalAnnotation] == "required" &&
 		!now.Before(renewalDate.Time) && now.Before(expiryDate.Time) {
-		*expiryDate = metav1.NewTime(now.Add(contextLifetime))
-		*renewalDate = metav1.NewTime(now.Add(contextLifetime - contextRenewalLead))
+		*expiryDate = metav1.NewTime(now.Add(ContextLifetime))
+		*renewalDate = metav1.NewTime(now.Add(ContextLifetime - ContextRenewalLead))
 		discovery.Annotations[policyv1alpha1.PartnerDiscoveryRenewalAnnotation] = "not-required"
 		ctrl.Log.Info(">>> [PartnerDiscovery] Accepted manual renewal and extended the context.", "name", discovery.Name, "namespace", discovery.Namespace)
 	}
-
-	// Lock the context after its expiry and clear its schedule.
 	if !expiryDate.IsZero() && !now.Before(expiryDate.Time) {
 		discovery.Status.State = policyv1alpha1.PartnerDiscoveryStateLocked
 		*expiryDate = metav1.Time{}
 		*renewalDate = metav1.Time{}
 		return 0, true
 	}
-
-	// Reconcile at the renewal date, then at expiry if no renewal was requested.
 	nextDate := expiryDate
 	if !renewalDate.IsZero() && now.Before(renewalDate.Time) && renewalDate.Before(nextDate) {
 		nextDate = renewalDate
@@ -188,25 +176,17 @@ func reconcileContextExpiry(discovery *policyv1alpha1.PartnerDiscovery, now time
 	return nextDate.Sub(now) + time.Second, true
 }
 
-// reconcileHostPartnerDiscovery handles host callbacks, state changes, and context renewal.
-func (r *PartnerDiscoveryReconciler) reconcileHostPartnerDiscovery(
-	ctx context.Context,
-	discovery *policyv1alpha1.PartnerDiscovery,
-	externalClient ExternalPartnerDiscoveryClient,
-	isRest bool,
-) (ctrl.Result, error) {
+// ReconcileHostPartnerDiscovery handles host callbacks, state changes, and context renewal.
+func ReconcileHostPartnerDiscovery(ctx context.Context, discovery *policyv1alpha1.PartnerDiscovery, externalClient ExternalPartnerDiscoveryClient, isRest bool) (ctrl.Result, error) {
 	if isRest {
-		// Callback for REST transport.
 		ctrl.Log.Info(">>> [PartnerDiscovery][REST] Execution CALLBACK OPERATION via OPG EWBI API.", "name", discovery.Name, "namespace", discovery.Namespace)
 		if err := externalClient.UpdatePartnerDiscoveryStatus(ctx, discovery); err != nil {
 			ctrl.Log.Error(err, ">>> [PartnerDiscovery][REST] Error during CALLBACK OPERATION via OPG EWBI API.", "name", discovery.Name, "namespace", discovery.Namespace)
 			return ctrl.Result{}, err
 		}
 	} else {
-		// K8s transport: resource updated through the remote watcher.
 		ctrl.Log.Info(">>> [PartnerDiscovery][K8s] Resource updated through the remote watcher.", "name", discovery.Name, "namespace", discovery.Namespace)
 	}
-
 	isBypassAccepted := discovery.Status.BypassNegotiation == policyv1alpha1.PartnerDiscoveryBypassNegotiationAccepted
 	hasRegions := len(discovery.Status.Regions) > 0
 	switch {
@@ -220,30 +200,22 @@ func (r *PartnerDiscoveryReconciler) reconcileHostPartnerDiscovery(
 		discovery.Status.State = policyv1alpha1.PartnerDiscoveryStateAvailable
 		ctrl.Log.Info(">>> [PartnerDiscovery] Set host state to AVAILABLE after regions were configured.", "name", discovery.Name, "namespace", discovery.Namespace)
 	}
-	requeueAfter, ok := r.reconcileHostContext(discovery, isBypassAccepted)
+	requeueAfter, ok := ReconcileHostContext(discovery, isBypassAccepted)
 	if !ok {
 		return ctrl.Result{}, nil
 	}
 	return ctrl.Result{RequeueAfter: requeueAfter}, nil
 }
 
-// reconcileGuestPartnerDiscovery handles guest status synchronization and renewal requests.
-func (r *PartnerDiscoveryReconciler) reconcileGuestPartnerDiscovery(
-	ctx context.Context,
-	discovery *policyv1alpha1.PartnerDiscovery,
-	externalClient ExternalPartnerDiscoveryClient,
-	isRest bool,
-) (ctrl.Result, error) {
+// ReconcileGuestPartnerDiscovery handles guest status synchronization and renewal requests.
+func ReconcileGuestPartnerDiscovery(ctx context.Context, discovery *policyv1alpha1.PartnerDiscovery, externalClient ExternalPartnerDiscoveryClient, isRest bool, c client.Client, scheme *runtime.Scheme) (ctrl.Result, error) {
 	if isRest {
-		// REST guests handle updates via callback.
 		ctrl.Log.Info(">>> [PartnerDiscovery][REST] Received updates via CALLBACK OPERATION with OPG EWBI API.", "name", discovery.Name, "namespace", discovery.Namespace)
 		return ctrl.Result{}, nil
 	}
-
 	renewalRequested := false
 	if discovery.Status.State == policyv1alpha1.PartnerDiscoveryStateLocked &&
 		discovery.Annotations[policyv1alpha1.PartnerDiscoveryRenewalAnnotation] == "required" {
-		// Send a manual renewal request to the external partner discovery service.
 		if err := externalClient.RenewPartnerDiscovery(ctx, discovery); err != nil {
 			ctrl.Log.Error(err, ">>> [PartnerDiscovery][K8s] Error sending the manual renewal request.", "name", discovery.Name, "namespace", discovery.Namespace)
 			return ctrl.Result{}, err
@@ -252,7 +224,6 @@ func (r *PartnerDiscoveryReconciler) reconcileGuestPartnerDiscovery(
 		renewalRequested = true
 	}
 	if !renewalRequested {
-		// K8s guests read status from the HOST copy and set the renewal annotation accordingly.
 		ctrl.Log.Info(">>> [PartnerDiscovery][K8s] Syncing status from HOST PartnerDiscovery.", "name", discovery.Name, "namespace", discovery.Namespace)
 		if err := externalClient.UpdatePartnerDiscoveryStatus(ctx, discovery); err != nil {
 			ctrl.Log.Error(err, ">>> [PartnerDiscovery][K8s] Error syncing status.", "name", discovery.Name, "namespace", discovery.Namespace)
@@ -263,15 +234,14 @@ func (r *PartnerDiscoveryReconciler) reconcileGuestPartnerDiscovery(
 		}
 	}
 	if !renewalRequested && discovery.Status.PreAgreementContextId != "" {
-		// Coordinate FederationAgreement watchers based on the current state.
 		switch discovery.Status.State {
 		case policyv1alpha1.PartnerDiscoveryStateLocked:
-			if err := r.stopFederationAgreementWatchers(ctx, discovery); err != nil {
+			if err := StopFederationAgreementWatchers(ctx, c, discovery); err != nil {
 				ctrl.Log.Error(err, ">>> [PartnerDiscovery][K8s] Error coordinating FederationAgreement watcher.", "name", discovery.Name, "namespace", discovery.Namespace, "preAgreementContextId", discovery.Status.PreAgreementContextId)
 				return ctrl.Result{}, err
 			}
 		case policyv1alpha1.PartnerDiscoveryStateAvailable:
-			if err := r.startFederationAgreementWatchers(ctx, discovery); err != nil {
+			if err := StartFederationAgreementWatchers(ctx, c, scheme, discovery); err != nil {
 				ctrl.Log.Error(err, ">>> [PartnerDiscovery][K8s] Error coordinating FederationAgreement watcher.", "name", discovery.Name, "namespace", discovery.Namespace, "preAgreementContextId", discovery.Status.PreAgreementContextId)
 				return ctrl.Result{}, err
 			}
@@ -280,15 +250,12 @@ func (r *PartnerDiscoveryReconciler) reconcileGuestPartnerDiscovery(
 	return ctrl.Result{}, nil
 }
 
-// stopFederationAgreementWatchers stops remote watchers while the discovery is locked.
-func (r *PartnerDiscoveryReconciler) stopFederationAgreementWatchers(
-	ctx context.Context,
-	discovery *policyv1alpha1.PartnerDiscovery,
-) error {
+// StopFederationAgreementWatchers stops remote watchers while the discovery is locked.
+func StopFederationAgreementWatchers(ctx context.Context, c client.Client, discovery *policyv1alpha1.PartnerDiscovery) error {
 	if discovery.Annotations[policyv1alpha1.PartnerDiscoveryWatcherAnnotation] != "not-stopped" {
 		return nil
 	}
-	agreement, err := r.getGuestFederationAgreement(ctx, discovery)
+	agreement, err := GetGuestFederationAgreement(ctx, c, discovery)
 	if err != nil {
 		return err
 	}
@@ -302,23 +269,18 @@ func (r *PartnerDiscoveryReconciler) stopFederationAgreementWatchers(
 	return nil
 }
 
-// startFederationAgreementWatchers restarts remote watchers when the discovery becomes available.
-func (r *PartnerDiscoveryReconciler) startFederationAgreementWatchers(
-	ctx context.Context,
-	discovery *policyv1alpha1.PartnerDiscovery,
-) error {
+// StartFederationAgreementWatchers restarts remote watchers when the discovery becomes available.
+func StartFederationAgreementWatchers(ctx context.Context, c client.Client, scheme *runtime.Scheme, discovery *policyv1alpha1.PartnerDiscovery) error {
 	watcherState := discovery.Annotations[policyv1alpha1.PartnerDiscoveryWatcherAnnotation]
 	if watcherState != "true" && watcherState != "stopped" {
 		return nil
 	}
-	agreement, err := r.getGuestFederationAgreement(ctx, discovery)
+	agreement, err := GetGuestFederationAgreement(ctx, c, discovery)
 	if err != nil {
 		return err
 	}
 	if agreement != nil {
-		if err := k8s.StartRemoteFederationAgreementWatcher(
-			ctx, r.Client, r.Scheme, discovery.Spec.FederationData.K8sOptions, agreement,
-		); err != nil {
+		if err := k8s.StartRemoteFederationAgreementWatcher(ctx, c, scheme, discovery.Spec.FederationData.K8sOptions, agreement); err != nil {
 			return err
 		}
 		ctrl.Log.Info("Restarted remote FederationAgreement watcher because its PartnerDiscovery is AVAILABLE.", "name", agreement.Name, "namespace", agreement.Namespace)
@@ -327,13 +289,10 @@ func (r *PartnerDiscoveryReconciler) startFederationAgreementWatchers(
 	return nil
 }
 
-// getGuestFederationAgreement finds the guest agreement that references this discovery context.
-func (r *PartnerDiscoveryReconciler) getGuestFederationAgreement(
-	ctx context.Context,
-	discovery *policyv1alpha1.PartnerDiscovery,
-) (*policyv1alpha1.FederationAgreement, error) {
+// GetGuestFederationAgreement finds the guest agreement referencing this discovery context.
+func GetGuestFederationAgreement(ctx context.Context, c client.Client, discovery *policyv1alpha1.PartnerDiscovery) (*policyv1alpha1.FederationAgreement, error) {
 	var agreements policyv1alpha1.FederationAgreementList
-	if err := r.List(ctx, &agreements, client.InNamespace(discovery.Namespace)); err != nil {
+	if err := c.List(ctx, &agreements, client.InNamespace(discovery.Namespace)); err != nil {
 		return nil, err
 	}
 	for i := range agreements.Items {
