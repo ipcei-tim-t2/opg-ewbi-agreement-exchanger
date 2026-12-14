@@ -1,4 +1,4 @@
-# Deployment
+# Deployment Guide
 
 This document describes how to deploy and manage the Agreement Exchanger Operator.
 
@@ -155,7 +155,7 @@ helm upgrade --install agreement-exchanger dist/chart \
 
 ### 5. Application Tests
 
-> **Hint**: Make working copies of the [sample manifests](./config/samples/), for example at `/tmp/partnerdiscovery-guest.yaml` and `/tmp/federationagreement-guest.yaml`. Remove each copy's entire `status` section: these fields are populated by the Host, not applied by the Guest.
+> **Hint**: Make working copies of the [sample manifests](../config/samples/), for example at `/tmp/partnerdiscovery-guest.yaml` and `/tmp/federationagreement-guest.yaml`. Remove each copy's entire `status` section: these fields are populated by the Host, not applied by the Guest.
 
 #### 5a. PartnerDiscovery Test
 
@@ -165,7 +165,7 @@ Apply the prepared PartnerDiscovery copy to the guest namespace:
 kubectl apply -f /tmp/partnerdiscovery-guest.yaml
 ```
 
-For this local test deployment, simulate a host response by patching the host-side discovery with [`patch-resource.sh`](./hack/patch-resource.sh). The command takes the resource type, resource name in the Host namespace, and a test case:
+For this local test deployment, simulate a host response by patching the host-side discovery with [`patch-resource.sh`](../hack/patch-resource.sh). The command takes the resource type, resource name in the Host namespace, and a test case:
 
 ```sh
 ./hack/patch-resource.sh discovery <name> <case>

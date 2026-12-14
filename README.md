@@ -1,24 +1,23 @@
-# opg-ewbi-agreement-exchanger
+# OPG EWBI Agreement Exchanger
 
-The Agreement Exchanger is a Katalis component for the pre-federation phase, where Guest and Host partners establish a federation agreement.
+The OPG EWBI Agreement Exchanger manages the pre-federation phase within Katalis. It facilitates partner discovery and, where applicable, the negotiation of policy rules, enabling the Guest to participate in defining the terms of federation rather than merely accepting conditions set by the Host.
 
-## Description
-
-This Kubernetes operator manages federation agreements and partner discovery between Guest and Host partners. It provides the resources and reconciliation needed to agree on a contract before a federation begins.
+See the [architecture guide](docs/architecture.md) for the resource model and reconciliation flow.
 
 ## Structure
 
 - `api/`: API definitions.
 - `cmd/`: application entry point.
 - `config/`: Kubernetes configuration and resources.
-- `dist/`: deployment artifacts, including the Helm chart.
+- `dist/`: generated deployment artifacts, including the Helm chart.
+- `docs/`: deployment instructions and architecture documentation.
 - `hack/`: development helpers.
 - `internal/`: application implementation.
 - `test/`: automated tests.
 
 ## Deployment
 
-> **Note:** For *local test deployments*, follow the guide in [DEPLOYMENT.md](DEPLOYMENT.md). 
+For prerequisites, chart generation, and a local KinD test deployment, see the [deployment guide](docs/deployment.md).
 
 ## Funding and Support
 
