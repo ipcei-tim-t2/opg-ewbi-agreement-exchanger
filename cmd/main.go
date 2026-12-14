@@ -38,6 +38,7 @@ import (
 
 	policyv1alpha1 "github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/api/operator/v1alpha1"
 	"github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/internal/controller"
+	"github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/internal/helper"
 	"github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/internal/k8s"
 	"github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/internal/rest"
 	// +kubebuilder:scaffold:imports
@@ -189,13 +190,17 @@ func main() {
 	if err := (&controller.PartnerDiscoveryReconciler{
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
-		K8sClient: &k8s.PartnerDiscoveryReconciler{
+		Operations: &helper.PartnerDiscoveryReconciler{
 			Client: mgr.GetClient(),
 			Scheme: mgr.GetScheme(),
-		},
-		RestClient: &rest.PartnerDiscoveryReconciler{
-			Client: mgr.GetClient(),
-			Scheme: mgr.GetScheme(),
+			K8sClient: &k8s.PartnerDiscoveryReconciler{
+				Client: mgr.GetClient(),
+				Scheme: mgr.GetScheme(),
+			},
+			RestClient: &rest.PartnerDiscoveryReconciler{
+				Client: mgr.GetClient(),
+				Scheme: mgr.GetScheme(),
+			},
 		},
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "partnerdiscovery")
@@ -204,13 +209,16 @@ func main() {
 	if err := (&controller.FederationAgreementReconciler{
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
-		K8sClient: &k8s.FederationAgreementReconciler{
+		Operations: &helper.FederationAgreementReconciler{
 			Client: mgr.GetClient(),
-			Scheme: mgr.GetScheme(),
-		},
-		RestClient: &rest.FederationAgreementReconciler{
-			Client: mgr.GetClient(),
-			Scheme: mgr.GetScheme(),
+			K8sClient: &k8s.FederationAgreementReconciler{
+				Client: mgr.GetClient(),
+				Scheme: mgr.GetScheme(),
+			},
+			RestClient: &rest.FederationAgreementReconciler{
+				Client: mgr.GetClient(),
+				Scheme: mgr.GetScheme(),
+			},
 		},
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "federationagreement")

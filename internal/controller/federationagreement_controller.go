@@ -29,16 +29,34 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	policyv1alpha1 "github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/api/operator/v1alpha1"
-	. "github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/internal/helper"
+	"github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/internal/helper"
 	"github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/internal/k8s"
 )
+
+type FederationAgreementOperations interface {
+	// GetExternalClient selects the configured transport client.
+	GetExternalClient(bool) helper.ExternalFederationAgreementClient
+	// DeleteFederationAgreement deletes the remote guest copy when needed and removes the local finalizer.
+	DeleteFederationAgreement(context.Context, *policyv1alpha1.FederationAgreement, bool) (ctrl.Result, error)
+	// EnforceUniquePreAgreementContext rejects agreements that reuse a context ID in the same namespace.
+	EnforceUniquePreAgreementContext(context.Context, *policyv1alpha1.FederationAgreement) error
+	// GetPartnerDiscovery finds the discovery matching the agreement's relation and context identifiers.
+	GetPartnerDiscovery(context.Context, policyv1alpha1.FederationAgreementRelation, string, string, string) (*policyv1alpha1.PartnerDiscovery, error)
+	// InitializeGuestFederationAgreement sets the guest state and creates the remote resource.
+	InitializeGuestFederationAgreement(context.Context, *policyv1alpha1.FederationAgreement, *policyv1alpha1.PartnerDiscovery, helper.ExternalFederationAgreementClient) (ctrl.Result, error)
+	// InitializeHostFederationAgreement sets the host state and resource identifier.
+	InitializeHostFederationAgreement(*policyv1alpha1.FederationAgreement, *policyv1alpha1.PartnerDiscovery) (ctrl.Result, error)
+	// ReconcileGuestFederationAgreement synchronizes guest status using the selected transport.
+	ReconcileGuestFederationAgreement(context.Context, *policyv1alpha1.FederationAgreement, *policyv1alpha1.PartnerDiscovery, helper.ExternalFederationAgreementClient, bool) (ctrl.Result, error)
+	// ReconcileHostFederationAgreement synchronizes host status through REST callbacks when needed.
+	ReconcileHostFederationAgreement(context.Context, *policyv1alpha1.FederationAgreement, *policyv1alpha1.PartnerDiscovery, helper.ExternalFederationAgreementClient, bool) (ctrl.Result, error)
+}
 
 // FederationAgreementReconciler coordinates local and remote reconciliation of a FederationAgreement.
 type FederationAgreementReconciler struct {
 	client.Client
 	Scheme     *runtime.Scheme
-	K8sClient  ExternalFederationAgreementClient
-	RestClient ExternalFederationAgreementClient
+	Operations FederationAgreementOperations
 }
 
 // +kubebuilder:rbac:groups=policy.opg.ewbi.katalis.com,resources=federationagreements,verbs=*
@@ -122,7 +140,7 @@ func (r *FederationAgreementReconciler) Reconcile(ctx context.Context, req ctrl.
 
 	// Handle deletion
 	if !agreement.GetDeletionTimestamp().IsZero() {
-		return DeleteFederationAgreement(ctx, r.Client, &agreement, isGuest, r.K8sClient, r.RestClient)
+		return r.Operations.DeleteFederationAgreement(ctx, &agreement, isGuest)
 	}
 
 	// Add the finalizer before normal reconciliation.
@@ -132,19 +150,19 @@ func (r *FederationAgreementReconciler) Reconcile(ctx context.Context, req ctrl.
 	}
 
 	// Check for uniqueness of the resource within the pre-agreement context before initiating further reconciliation.
-	if err := EnforceUniquePreAgreementContext(ctx, r.Client, &agreement); err != nil {
+	if err := r.Operations.EnforceUniquePreAgreementContext(ctx, &agreement); err != nil {
 		log.Error(err, ">>> [FederationAgreement] Another agreement already uses this pre-agreement context.", "name", agreement.Name, "namespace", agreement.Namespace, "preAgreementContextId", agreement.Spec.PreAgreementContextId)
 		agreement.Status.State = policyv1alpha1.FederationAgreementStateFailed
 		return ctrl.Result{}, err
 	}
 
-	discovery, err := GetPartnerDiscovery(ctx, r.Client, agreement.Spec.RelationType, agreement.Spec.LatestVersionId, agreement.Spec.PreAgreementContextId, agreement.Namespace)
+	discovery, err := r.Operations.GetPartnerDiscovery(ctx, agreement.Spec.RelationType, agreement.Spec.LatestVersionId, agreement.Spec.PreAgreementContextId, agreement.Namespace)
 	if err != nil {
 		log.Error(err, ">>> [FederationAgreement] Should always have a parent PartnerDiscovery.", "name", agreement.Name, "namespace", agreement.Namespace, "relationType", agreement.Spec.RelationType, "latestVersionId", agreement.Spec.LatestVersionId, "preAgreementContextId", agreement.Spec.PreAgreementContextId)
 		return ctrl.Result{}, err
 	}
 	isRest := IsRestTechnology(discovery.Spec.FederationData.TechnologyType)
-	extClient := GetExternalFederationAgreementClient(r.K8sClient, r.RestClient, isRest)
+	extClient := r.Operations.GetExternalClient(isRest)
 	// A guest always needs a client; a host only needs one for REST callbacks.
 	if extClient == nil && (isGuest || isRest) {
 		err := errors.New("FederationAgreement client is not configured for the selected technologyType")
@@ -162,16 +180,16 @@ func (r *FederationAgreementReconciler) Reconcile(ctx context.Context, req ctrl.
 	if agreement.Status.State == "" {
 		setResourceID(agreement.Labels, policyv1alpha1.FederationAgreementIdLabel, "agreement", discovery.Spec.FederationData.OrigOPFederationId, discovery.Spec.FederationData.OrigOPCountryCode)
 		if isGuest {
-			return InitializeGuestFederationAgreement(ctx, &agreement, discovery, extClient)
+			return r.Operations.InitializeGuestFederationAgreement(ctx, &agreement, discovery, extClient)
 		}
-		return InitializeHostFederationAgreement(&agreement, discovery)
+		return r.Operations.InitializeHostFederationAgreement(&agreement, discovery)
 	}
 
 	// Reconcile existing FederationAgreement resources.
 	if isGuest {
-		return ReconcileGuestFederationAgreement(ctx, &agreement, discovery, extClient, isRest)
+		return r.Operations.ReconcileGuestFederationAgreement(ctx, &agreement, discovery, extClient, isRest)
 	}
-	return ReconcileHostFederationAgreement(ctx, &agreement, discovery, extClient, isRest)
+	return r.Operations.ReconcileHostFederationAgreement(ctx, &agreement, discovery, extClient, isRest)
 }
 
 // SetupWithManager sets up the controller with the Manager.

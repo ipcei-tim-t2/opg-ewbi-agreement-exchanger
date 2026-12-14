@@ -34,6 +34,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	policyv1alpha1 "github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/api/operator/v1alpha1"
+	"github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/internal/helper"
 )
 
 var _ = Describe("PartnerDiscovery Controller", func() {
@@ -92,8 +93,9 @@ var _ = Describe("PartnerDiscovery Controller", func() {
 		It("should successfully reconcile the resource", func() {
 			By("Reconciling the created resource")
 			controllerReconciler := &PartnerDiscoveryReconciler{
-				Client: k8sClient,
-				Scheme: k8sClient.Scheme(),
+				Client:     k8sClient,
+				Scheme:     k8sClient.Scheme(),
+				Operations: &helper.PartnerDiscoveryReconciler{Client: k8sClient, Scheme: k8sClient.Scheme()},
 			}
 
 			_, err := controllerReconciler.Reconcile(ctx, reconcile.Request{
@@ -239,9 +241,9 @@ func TestGuestPartnerDiscoveryGetsResourceIDLabel(t *testing.T) {
 			WithStatusSubresource(&policyv1alpha1.PartnerDiscovery{}).
 			WithObjects(discovery).
 			Build(),
-		Scheme:     scheme,
-		RestClient: stub,
+		Scheme: scheme,
 	}
+	reconciler.Operations = &helper.PartnerDiscoveryReconciler{Client: reconciler.Client, Scheme: scheme, RestClient: stub}
 
 	request := reconcile.Request{NamespacedName: types.NamespacedName{
 		Name: discovery.Name, Namespace: discovery.Namespace,
@@ -299,9 +301,9 @@ func TestGuestManualRenewalSendsRequestAndWaitsForHostStatus(t *testing.T) {
 		Build()
 	externalClient := &partnerDiscoveryClientStub{}
 	reconciler := &PartnerDiscoveryReconciler{
-		Client:    k8sClient,
-		Scheme:    scheme,
-		K8sClient: externalClient,
+		Client:     k8sClient,
+		Scheme:     scheme,
+		Operations: &helper.PartnerDiscoveryReconciler{Client: k8sClient, Scheme: scheme, K8sClient: externalClient},
 	}
 
 	request := reconcile.Request{NamespacedName: types.NamespacedName{
@@ -357,7 +359,7 @@ func TestHostManualRenewalReactivatesLockedContextWithoutChangingID(t *testing.T
 		WithStatusSubresource(&policyv1alpha1.PartnerDiscovery{}).
 		WithObjects(discovery).
 		Build()
-	reconciler := &PartnerDiscoveryReconciler{Client: k8sClient, Scheme: scheme}
+	reconciler := &PartnerDiscoveryReconciler{Client: k8sClient, Scheme: scheme, Operations: &helper.PartnerDiscoveryReconciler{Client: k8sClient, Scheme: scheme}}
 	request := reconcile.Request{NamespacedName: types.NamespacedName{
 		Name: discovery.Name, Namespace: discovery.Namespace,
 	}}
@@ -422,9 +424,9 @@ func TestGuestPartnerDiscoveryDeletionPersistsFinalizerRemoval(t *testing.T) {
 
 	externalClient := &partnerDiscoveryClientStub{}
 	reconciler := &PartnerDiscoveryReconciler{
-		Client:    k8sClient,
-		Scheme:    scheme,
-		K8sClient: externalClient,
+		Client:     k8sClient,
+		Scheme:     scheme,
+		Operations: &helper.PartnerDiscoveryReconciler{Client: k8sClient, Scheme: scheme, K8sClient: externalClient},
 	}
 	_, err := reconciler.Reconcile(ctx, reconcile.Request{
 		NamespacedName: types.NamespacedName{Name: discovery.Name, Namespace: discovery.Namespace},
@@ -483,7 +485,7 @@ func TestPartnerDiscoveryReconcileErrorHandling(t *testing.T) {
 			r := &PartnerDiscoveryReconciler{
 				Client:     c,
 				Scheme:     scheme,
-				RestClient: &partnerDiscoveryClientStub{createErr: tt.createErr},
+				Operations: &helper.PartnerDiscoveryReconciler{Client: c, Scheme: scheme, RestClient: &partnerDiscoveryClientStub{createErr: tt.createErr}},
 			}
 			req := reconcile.Request{NamespacedName: types.NamespacedName{Name: discovery.Name, Namespace: discovery.Namespace}}
 			if _, err := r.Reconcile(context.Background(), req); err == nil {

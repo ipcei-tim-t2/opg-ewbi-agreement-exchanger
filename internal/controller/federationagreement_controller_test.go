@@ -32,6 +32,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	policyv1alpha1 "github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/api/operator/v1alpha1"
+	"github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/internal/helper"
 )
 
 var _ = Describe("FederationAgreement Controller", func() {
@@ -124,8 +125,9 @@ var _ = Describe("FederationAgreement Controller", func() {
 		It("should successfully reconcile the resource", func() {
 			By("Reconciling the created resource")
 			controllerReconciler := &FederationAgreementReconciler{
-				Client: k8sClient,
-				Scheme: k8sClient.Scheme(),
+				Client:     k8sClient,
+				Scheme:     k8sClient.Scheme(),
+				Operations: &helper.FederationAgreementReconciler{Client: k8sClient},
 			}
 
 			_, err := controllerReconciler.Reconcile(ctx, reconcile.Request{
@@ -220,7 +222,7 @@ func TestFederationAgreementRejectsDuplicateContextForHostAndGuest(t *testing.T)
 				WithStatusSubresource(&policyv1alpha1.FederationAgreement{}).
 				WithObjects(agreement, existing).
 				Build()
-			reconciler := &FederationAgreementReconciler{Client: k8sClient, Scheme: scheme}
+			reconciler := &FederationAgreementReconciler{Client: k8sClient, Scheme: scheme, Operations: &helper.FederationAgreementReconciler{Client: k8sClient}}
 			request := reconcile.Request{NamespacedName: types.NamespacedName{
 				Name: agreement.Name, Namespace: agreement.Namespace,
 			}}
@@ -253,7 +255,7 @@ func TestFederationAgreementReconcileWaitsForAvailablePartnerDiscovery(t *testin
 		WithStatusSubresource(&policyv1alpha1.FederationAgreement{}).
 		WithObjects(discovery, agreement).
 		Build()
-	r := &FederationAgreementReconciler{Client: c, Scheme: scheme}
+	r := &FederationAgreementReconciler{Client: c, Scheme: scheme, Operations: &helper.FederationAgreementReconciler{Client: c}}
 	req := reconcile.Request{NamespacedName: types.NamespacedName{Name: agreement.Name, Namespace: agreement.Namespace}}
 
 	if _, err := r.Reconcile(context.Background(), req); err != nil {
@@ -277,7 +279,7 @@ func TestFederationAgreementReconcileFailsWithoutExternalClient(t *testing.T) {
 		WithStatusSubresource(&policyv1alpha1.FederationAgreement{}).
 		WithObjects(discovery, agreement).
 		Build()
-	r := &FederationAgreementReconciler{Client: c, Scheme: scheme}
+	r := &FederationAgreementReconciler{Client: c, Scheme: scheme, Operations: &helper.FederationAgreementReconciler{Client: c}}
 	req := reconcile.Request{NamespacedName: types.NamespacedName{Name: agreement.Name, Namespace: agreement.Namespace}}
 
 	if _, err := r.Reconcile(context.Background(), req); err == nil {

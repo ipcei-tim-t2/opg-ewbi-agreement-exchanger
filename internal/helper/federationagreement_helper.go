@@ -29,23 +29,32 @@ import (
 
 // ExternalFederationAgreementClient abstracts transport operations for a FederationAgreement.
 type ExternalFederationAgreementClient interface {
+	// CreateFederationAgreement builds the host copy and applies it to the remote cluster.
 	CreateFederationAgreement(context.Context, *policyv1alpha1.FederationAgreement, *policyv1alpha1.PartnerDiscovery) error
+	// DeleteFederationAgreement removes the host copy associated with the guest from the remote cluster.
 	DeleteFederationAgreement(context.Context, *policyv1alpha1.FederationAgreement, *policyv1alpha1.PartnerDiscovery) error
+	// UpdateFederationAgreementStatus reads the host copy and synchronizes its status to the guest.
 	UpdateFederationAgreementStatus(context.Context, *policyv1alpha1.FederationAgreement, *policyv1alpha1.PartnerDiscovery) error
 }
 
-// GetExternalFederationAgreementClient selects the configured transport client.
-func GetExternalFederationAgreementClient(k8sClient, restClient ExternalFederationAgreementClient, isRest bool) ExternalFederationAgreementClient {
+type FederationAgreementReconciler struct {
+	Client     client.Client
+	K8sClient  ExternalFederationAgreementClient
+	RestClient ExternalFederationAgreementClient
+}
+
+// GetExternalClient selects the configured transport client.
+func (r *FederationAgreementReconciler) GetExternalClient(isRest bool) ExternalFederationAgreementClient {
 	if isRest {
-		return restClient
+		return r.RestClient
 	}
-	return k8sClient
+	return r.K8sClient
 }
 
 // GetPartnerDiscovery finds the discovery matching the agreement's relation and context identifiers.
-func GetPartnerDiscovery(ctx context.Context, c client.Client, relation policyv1alpha1.FederationAgreementRelation, latestVersionID, preAgreementContextID, namespace string) (*policyv1alpha1.PartnerDiscovery, error) {
+func (r *FederationAgreementReconciler) GetPartnerDiscovery(ctx context.Context, relation policyv1alpha1.FederationAgreementRelation, latestVersionID, preAgreementContextID, namespace string) (*policyv1alpha1.PartnerDiscovery, error) {
 	var discoveries policyv1alpha1.PartnerDiscoveryList
-	if err := c.List(ctx, &discoveries, client.InNamespace(namespace)); err != nil {
+	if err := r.Client.List(ctx, &discoveries, client.InNamespace(namespace)); err != nil {
 		return nil, err
 	}
 	for i := range discoveries.Items {
@@ -61,15 +70,15 @@ func GetPartnerDiscovery(ctx context.Context, c client.Client, relation policyv1
 }
 
 // DeleteFederationAgreement deletes the remote guest copy when needed and removes the local finalizer.
-func DeleteFederationAgreement(ctx context.Context, c client.Client, agreement *policyv1alpha1.FederationAgreement, isGuest bool, k8sClient, restClient ExternalFederationAgreementClient) (ctrl.Result, error) {
+func (r *FederationAgreementReconciler) DeleteFederationAgreement(ctx context.Context, agreement *policyv1alpha1.FederationAgreement, isGuest bool) (ctrl.Result, error) {
 	if isGuest {
-		parentDiscovery, err := GetPartnerDiscovery(ctx, c, agreement.Spec.RelationType, agreement.Spec.LatestVersionId, agreement.Spec.PreAgreementContextId, agreement.Namespace)
+		parentDiscovery, err := r.GetPartnerDiscovery(ctx, agreement.Spec.RelationType, agreement.Spec.LatestVersionId, agreement.Spec.PreAgreementContextId, agreement.Namespace)
 		if err != nil {
 			ctrl.Log.Error(err, ">>> [FederationAgreement] Should always have a parent PartnerDiscovery.", "name", agreement.Name, "namespace", agreement.Namespace, "relationType", agreement.Spec.RelationType, "latestVersionId", agreement.Spec.LatestVersionId, "preAgreementContextId", agreement.Spec.PreAgreementContextId)
 			return ctrl.Result{}, err
 		}
 		isRest := parentDiscovery.Spec.FederationData.TechnologyType == policyv1alpha1.PartnerDiscoveryTechnologyRest
-		externalClient := GetExternalFederationAgreementClient(k8sClient, restClient, isRest)
+		externalClient := r.GetExternalClient(isRest)
 		if err := externalClient.DeleteFederationAgreement(ctx, agreement, parentDiscovery); err != nil {
 			ctrl.Log.Error(err, ">>> [FederationAgreement] Error during the deletion.", "name", agreement.Name, "namespace", agreement.Namespace)
 			return ctrl.Result{}, err
@@ -82,9 +91,9 @@ func DeleteFederationAgreement(ctx context.Context, c client.Client, agreement *
 }
 
 // EnforceUniquePreAgreementContext rejects agreements that reuse a context ID in the same namespace.
-func EnforceUniquePreAgreementContext(ctx context.Context, c client.Client, agreement *policyv1alpha1.FederationAgreement) error {
+func (r *FederationAgreementReconciler) EnforceUniquePreAgreementContext(ctx context.Context, agreement *policyv1alpha1.FederationAgreement) error {
 	var agreements policyv1alpha1.FederationAgreementList
-	if err := c.List(ctx, &agreements, client.InNamespace(agreement.Namespace)); err != nil {
+	if err := r.Client.List(ctx, &agreements, client.InNamespace(agreement.Namespace)); err != nil {
 		return err
 	}
 	for i := range agreements.Items {
@@ -100,14 +109,14 @@ func EnforceUniquePreAgreementContext(ctx context.Context, c client.Client, agre
 }
 
 // InitializeHostFederationAgreement sets the host state and resource identifier.
-func InitializeHostFederationAgreement(agreement *policyv1alpha1.FederationAgreement, discovery *policyv1alpha1.PartnerDiscovery) (ctrl.Result, error) {
+func (r *FederationAgreementReconciler) InitializeHostFederationAgreement(agreement *policyv1alpha1.FederationAgreement, discovery *policyv1alpha1.PartnerDiscovery) (ctrl.Result, error) {
 	agreement.Status.State = policyv1alpha1.FederationAgreementStateAvailable
 	ctrl.Log.Info(">>> [FederationAgreement] Initialized host state to AVAILABLE.", "name", agreement.Name, "namespace", agreement.Namespace)
 	return ctrl.Result{}, nil
 }
 
 // InitializeGuestFederationAgreement sets the guest state and creates the remote resource.
-func InitializeGuestFederationAgreement(ctx context.Context, agreement *policyv1alpha1.FederationAgreement, discovery *policyv1alpha1.PartnerDiscovery, externalClient ExternalFederationAgreementClient) (ctrl.Result, error) {
+func (r *FederationAgreementReconciler) InitializeGuestFederationAgreement(ctx context.Context, agreement *policyv1alpha1.FederationAgreement, discovery *policyv1alpha1.PartnerDiscovery, externalClient ExternalFederationAgreementClient) (ctrl.Result, error) {
 	agreement.Status.State = policyv1alpha1.FederationAgreementStateNotAvailable
 	ctrl.Log.Info(">>> [FederationAgreement] Initialized guest state to NOT_AVAILABLE.", "name", agreement.Name, "namespace", agreement.Namespace)
 	if err := externalClient.CreateFederationAgreement(ctx, agreement, discovery); err != nil {
@@ -119,7 +128,7 @@ func InitializeGuestFederationAgreement(ctx context.Context, agreement *policyv1
 }
 
 // ReconcileHostFederationAgreement synchronizes host status through REST callbacks when needed.
-func ReconcileHostFederationAgreement(ctx context.Context, agreement *policyv1alpha1.FederationAgreement, discovery *policyv1alpha1.PartnerDiscovery, externalClient ExternalFederationAgreementClient, isRest bool) (ctrl.Result, error) {
+func (r *FederationAgreementReconciler) ReconcileHostFederationAgreement(ctx context.Context, agreement *policyv1alpha1.FederationAgreement, discovery *policyv1alpha1.PartnerDiscovery, externalClient ExternalFederationAgreementClient, isRest bool) (ctrl.Result, error) {
 	if !isRest {
 		ctrl.Log.Info(">>> [FederationAgreement][K8s] Resource updated through the remote watcher.", "name", agreement.Name, "namespace", agreement.Namespace)
 		return ctrl.Result{}, nil
@@ -133,7 +142,7 @@ func ReconcileHostFederationAgreement(ctx context.Context, agreement *policyv1al
 }
 
 // ReconcileGuestFederationAgreement synchronizes guest status using the selected transport.
-func ReconcileGuestFederationAgreement(ctx context.Context, agreement *policyv1alpha1.FederationAgreement, discovery *policyv1alpha1.PartnerDiscovery, externalClient ExternalFederationAgreementClient, isRest bool) (ctrl.Result, error) {
+func (r *FederationAgreementReconciler) ReconcileGuestFederationAgreement(ctx context.Context, agreement *policyv1alpha1.FederationAgreement, discovery *policyv1alpha1.PartnerDiscovery, externalClient ExternalFederationAgreementClient, isRest bool) (ctrl.Result, error) {
 	if isRest {
 		ctrl.Log.Info(">>> [FederationAgreement][REST] Received updates via CALLBACK OPERATION with OPG EWBI API.", "name", agreement.Name, "namespace", agreement.Namespace)
 		return ctrl.Result{}, nil

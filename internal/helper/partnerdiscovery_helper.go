@@ -38,24 +38,35 @@ const (
 
 // ExternalPartnerDiscoveryClient abstracts transport operations for a PartnerDiscovery.
 type ExternalPartnerDiscoveryClient interface {
+	// CreatePartnerDiscovery builds the host copy and applies it to the remote cluster.
 	CreatePartnerDiscovery(context.Context, *policyv1alpha1.PartnerDiscovery) error
+	// RenewPartnerDiscovery requests manual renewal on the host copy.
 	RenewPartnerDiscovery(context.Context, *policyv1alpha1.PartnerDiscovery) error
+	// DeletePartnerDiscovery removes the host copy associated with the guest from the remote cluster.
 	DeletePartnerDiscovery(context.Context, *policyv1alpha1.PartnerDiscovery) error
+	// UpdatePartnerDiscoveryStatus reads the host copy and synchronizes its status to the guest.
 	UpdatePartnerDiscoveryStatus(context.Context, *policyv1alpha1.PartnerDiscovery) error
 }
 
-// GetExternalPartnerDiscoveryClient selects the configured transport client.
-func GetExternalPartnerDiscoveryClient(k8sClient, restClient ExternalPartnerDiscoveryClient, isRest bool) ExternalPartnerDiscoveryClient {
+type PartnerDiscoveryReconciler struct {
+	Client     client.Client
+	Scheme     *runtime.Scheme
+	K8sClient  ExternalPartnerDiscoveryClient
+	RestClient ExternalPartnerDiscoveryClient
+}
+
+// GetExternalClient selects the configured transport client.
+func (r *PartnerDiscoveryReconciler) GetExternalClient(isRest bool) ExternalPartnerDiscoveryClient {
 	if isRest {
-		return restClient
+		return r.RestClient
 	}
-	return k8sClient
+	return r.K8sClient
 }
 
 // DeletePartnerDiscovery deletes the remote guest copy when needed and removes the local finalizer.
-func DeletePartnerDiscovery(ctx context.Context, discovery *policyv1alpha1.PartnerDiscovery, isGuest, isRest bool, k8sClient, restClient ExternalPartnerDiscoveryClient) (ctrl.Result, error) {
+func (r *PartnerDiscoveryReconciler) DeletePartnerDiscovery(ctx context.Context, discovery *policyv1alpha1.PartnerDiscovery, isGuest, isRest bool) (ctrl.Result, error) {
 	if isGuest {
-		externalClient := GetExternalPartnerDiscoveryClient(k8sClient, restClient, isRest)
+		externalClient := r.GetExternalClient(isRest)
 		if err := externalClient.DeletePartnerDiscovery(ctx, discovery); err != nil {
 			ctrl.Log.Error(err, ">>> [PartnerDiscovery] Error during the deletion.", "name", discovery.Name, "namespace", discovery.Namespace)
 			return ctrl.Result{}, err
@@ -68,7 +79,7 @@ func DeletePartnerDiscovery(ctx context.Context, discovery *policyv1alpha1.Partn
 }
 
 // InitializeGuestPartnerDiscovery sets the initial guest state and creates the remote resource.
-func InitializeGuestPartnerDiscovery(ctx context.Context, discovery *policyv1alpha1.PartnerDiscovery, externalClient ExternalPartnerDiscoveryClient) (ctrl.Result, error) {
+func (r *PartnerDiscoveryReconciler) InitializeGuestPartnerDiscovery(ctx context.Context, discovery *policyv1alpha1.PartnerDiscovery, externalClient ExternalPartnerDiscoveryClient) (ctrl.Result, error) {
 	discovery.Status.State = policyv1alpha1.PartnerDiscoveryStateNotAvailable
 	ctrl.Log.Info(">>> [PartnerDiscovery] Initialized guest state to NOT_AVAILABLE.", "name", discovery.Name, "namespace", discovery.Namespace)
 	if err := externalClient.CreatePartnerDiscovery(ctx, discovery); err != nil {
@@ -80,7 +91,7 @@ func InitializeGuestPartnerDiscovery(ctx context.Context, discovery *policyv1alp
 }
 
 // InitializeHostPartnerDiscovery sets the initial host state and context.
-func InitializeHostPartnerDiscovery(discovery *policyv1alpha1.PartnerDiscovery) (ctrl.Result, error) {
+func (r *PartnerDiscoveryReconciler) InitializeHostPartnerDiscovery(discovery *policyv1alpha1.PartnerDiscovery) (ctrl.Result, error) {
 	if discovery.Status.BypassNegotiation == "" {
 		if discovery.Spec.FederationData.PolicyId == "" {
 			discovery.Status.BypassNegotiation = policyv1alpha1.PartnerDiscoveryBypassNegotiationDenied
@@ -177,7 +188,7 @@ func ReconcileContextExpiry(discovery *policyv1alpha1.PartnerDiscovery, now time
 }
 
 // ReconcileHostPartnerDiscovery handles host callbacks, state changes, and context renewal.
-func ReconcileHostPartnerDiscovery(ctx context.Context, discovery *policyv1alpha1.PartnerDiscovery, externalClient ExternalPartnerDiscoveryClient, isRest bool) (ctrl.Result, error) {
+func (r *PartnerDiscoveryReconciler) ReconcileHostPartnerDiscovery(ctx context.Context, discovery *policyv1alpha1.PartnerDiscovery, externalClient ExternalPartnerDiscoveryClient, isRest bool) (ctrl.Result, error) {
 	if isRest {
 		ctrl.Log.Info(">>> [PartnerDiscovery][REST] Execution CALLBACK OPERATION via OPG EWBI API.", "name", discovery.Name, "namespace", discovery.Namespace)
 		if err := externalClient.UpdatePartnerDiscoveryStatus(ctx, discovery); err != nil {
@@ -208,7 +219,7 @@ func ReconcileHostPartnerDiscovery(ctx context.Context, discovery *policyv1alpha
 }
 
 // ReconcileGuestPartnerDiscovery handles guest status synchronization and renewal requests.
-func ReconcileGuestPartnerDiscovery(ctx context.Context, discovery *policyv1alpha1.PartnerDiscovery, externalClient ExternalPartnerDiscoveryClient, isRest bool, c client.Client, scheme *runtime.Scheme) (ctrl.Result, error) {
+func (r *PartnerDiscoveryReconciler) ReconcileGuestPartnerDiscovery(ctx context.Context, discovery *policyv1alpha1.PartnerDiscovery, externalClient ExternalPartnerDiscoveryClient, isRest bool) (ctrl.Result, error) {
 	if isRest {
 		ctrl.Log.Info(">>> [PartnerDiscovery][REST] Received updates via CALLBACK OPERATION with OPG EWBI API.", "name", discovery.Name, "namespace", discovery.Namespace)
 		return ctrl.Result{}, nil
@@ -236,12 +247,12 @@ func ReconcileGuestPartnerDiscovery(ctx context.Context, discovery *policyv1alph
 	if !renewalRequested && discovery.Status.PreAgreementContextId != "" {
 		switch discovery.Status.State {
 		case policyv1alpha1.PartnerDiscoveryStateLocked:
-			if err := StopFederationAgreementWatchers(ctx, c, discovery); err != nil {
+			if err := StopFederationAgreementWatchers(ctx, r.Client, discovery); err != nil {
 				ctrl.Log.Error(err, ">>> [PartnerDiscovery][K8s] Error coordinating FederationAgreement watcher.", "name", discovery.Name, "namespace", discovery.Namespace, "preAgreementContextId", discovery.Status.PreAgreementContextId)
 				return ctrl.Result{}, err
 			}
 		case policyv1alpha1.PartnerDiscoveryStateAvailable:
-			if err := StartFederationAgreementWatchers(ctx, c, scheme, discovery); err != nil {
+			if err := StartFederationAgreementWatchers(ctx, r.Client, r.Scheme, discovery); err != nil {
 				ctrl.Log.Error(err, ">>> [PartnerDiscovery][K8s] Error coordinating FederationAgreement watcher.", "name", discovery.Name, "namespace", discovery.Namespace, "preAgreementContextId", discovery.Status.PreAgreementContextId)
 				return ctrl.Result{}, err
 			}

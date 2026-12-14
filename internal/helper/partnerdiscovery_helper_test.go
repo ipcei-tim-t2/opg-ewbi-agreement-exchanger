@@ -88,15 +88,16 @@ func newPartnerDiscoveryTestResource(relation policyv1alpha1.PartnerDiscoveryRel
 
 func TestPartnerDiscoveryClientSelectionAndDeletion(t *testing.T) {
 	k8sClient, restClient := &partnerDiscoveryTestClient{}, &partnerDiscoveryTestClient{}
-	if GetExternalPartnerDiscoveryClient(k8sClient, restClient, false) != k8sClient {
+	r := &PartnerDiscoveryReconciler{K8sClient: k8sClient, RestClient: restClient}
+	if r.GetExternalClient(false) != k8sClient {
 		t.Fatal("expected K8s client")
 	}
-	if GetExternalPartnerDiscoveryClient(k8sClient, restClient, true) != restClient {
+	if r.GetExternalClient(true) != restClient {
 		t.Fatal("expected REST client")
 	}
 
 	discovery := newPartnerDiscoveryTestResource(policyv1alpha1.PartnerDiscoveryRelationGuest, policyv1alpha1.PartnerDiscoveryTechnologyK8s)
-	if _, err := DeletePartnerDiscovery(context.Background(), discovery, true, true, k8sClient, restClient); err != nil {
+	if _, err := r.DeletePartnerDiscovery(context.Background(), discovery, true, true); err != nil {
 		t.Fatal(err)
 	}
 	if !restClient.deleteCalled || k8sClient.deleteCalled || len(discovery.Finalizers) != 0 {
@@ -105,7 +106,7 @@ func TestPartnerDiscoveryClientSelectionAndDeletion(t *testing.T) {
 
 	discovery = newPartnerDiscoveryTestResource(policyv1alpha1.PartnerDiscoveryRelationGuest, policyv1alpha1.PartnerDiscoveryTechnologyK8s)
 	k8sClient.deleteErr = errors.New("delete failed")
-	if _, err := DeletePartnerDiscovery(context.Background(), discovery, true, false, k8sClient, restClient); err == nil {
+	if _, err := r.DeletePartnerDiscovery(context.Background(), discovery, true, false); err == nil {
 		t.Fatal("expected delete error")
 	}
 	if len(discovery.Finalizers) == 0 {
@@ -114,16 +115,17 @@ func TestPartnerDiscoveryClientSelectionAndDeletion(t *testing.T) {
 }
 
 func TestInitializePartnerDiscovery(t *testing.T) {
+	r := &PartnerDiscoveryReconciler{}
 	guest := newPartnerDiscoveryTestResource(policyv1alpha1.PartnerDiscoveryRelationGuest, policyv1alpha1.PartnerDiscoveryTechnologyK8s)
 	guestClient := &partnerDiscoveryTestClient{}
-	if _, err := InitializeGuestPartnerDiscovery(context.Background(), guest, guestClient); err != nil {
+	if _, err := r.InitializeGuestPartnerDiscovery(context.Background(), guest, guestClient); err != nil {
 		t.Fatal(err)
 	}
 	if !guestClient.created || guest.Status.State != policyv1alpha1.PartnerDiscoveryStateNotAvailable {
 		t.Fatalf("created = %v, state = %q", guestClient.created, guest.Status.State)
 	}
 	guestClient.createErr = errors.New("create failed")
-	if _, err := InitializeGuestPartnerDiscovery(context.Background(), guest, guestClient); err == nil {
+	if _, err := r.InitializeGuestPartnerDiscovery(context.Background(), guest, guestClient); err == nil {
 		t.Fatal("expected create error")
 	}
 
@@ -146,7 +148,7 @@ func TestInitializePartnerDiscovery(t *testing.T) {
 			discovery.Spec.FederationData.PolicyId = tt.policy
 			discovery.Status.BypassNegotiation = tt.bypass
 			discovery.Status.Regions = tt.regions
-			result, err := InitializeHostPartnerDiscovery(discovery)
+			result, err := r.InitializeHostPartnerDiscovery(discovery)
 			if err != nil || discovery.Status.BypassNegotiation != tt.wantBypass || discovery.Status.State != tt.wantState {
 				t.Fatalf("state = %q, bypass = %q, err = %v", discovery.Status.State, discovery.Status.BypassNegotiation, err)
 			}
@@ -210,31 +212,33 @@ func TestReconcileContextExpiry(t *testing.T) {
 }
 
 func TestReconcilePartnerDiscoveryTransportAndState(t *testing.T) {
+	r := &PartnerDiscoveryReconciler{}
 	discovery := newPartnerDiscoveryTestResource(policyv1alpha1.PartnerDiscoveryRelationHost, policyv1alpha1.PartnerDiscoveryTechnologyK8s)
 	discovery.Status.State = policyv1alpha1.PartnerDiscoveryStatePending
 	discovery.Status.BypassNegotiation = policyv1alpha1.PartnerDiscoveryBypassNegotiationAccepted
 	client := &partnerDiscoveryTestClient{}
-	if _, err := ReconcileHostPartnerDiscovery(context.Background(), discovery, client, false); err != nil {
+	if _, err := r.ReconcileHostPartnerDiscovery(context.Background(), discovery, client, false); err != nil {
 		t.Fatal(err)
 	}
 	if discovery.Status.State != policyv1alpha1.PartnerDiscoveryStateAvailable || client.statusSynced {
 		t.Fatalf("state = %q, statusSynced = %v", discovery.Status.State, client.statusSynced)
 	}
-	if _, err := ReconcileHostPartnerDiscovery(context.Background(), discovery, client, true); err != nil || !client.statusSynced {
+	if _, err := r.ReconcileHostPartnerDiscovery(context.Background(), discovery, client, true); err != nil || !client.statusSynced {
 		t.Fatalf("REST callback statusSynced = %v, err = %v", client.statusSynced, err)
 	}
 	client.statusErr = errors.New("callback failed")
-	if _, err := ReconcileHostPartnerDiscovery(context.Background(), discovery, client, true); err == nil {
+	if _, err := r.ReconcileHostPartnerDiscovery(context.Background(), discovery, client, true); err == nil {
 		t.Fatal("expected callback error")
 	}
 
 	scheme := newPartnerDiscoveryTestScheme(t)
 	c := fake.NewClientBuilder().WithScheme(scheme).Build()
+	r.Client, r.Scheme = c, scheme
 	guest := newPartnerDiscoveryTestResource(policyv1alpha1.PartnerDiscoveryRelationGuest, policyv1alpha1.PartnerDiscoveryTechnologyK8s)
 	guest.Status.State = policyv1alpha1.PartnerDiscoveryStateLocked
 	guest.Annotations[policyv1alpha1.PartnerDiscoveryRenewalAnnotation] = "required"
 	client = &partnerDiscoveryTestClient{}
-	if _, err := ReconcileGuestPartnerDiscovery(context.Background(), guest, client, false, c, scheme); err != nil {
+	if _, err := r.ReconcileGuestPartnerDiscovery(context.Background(), guest, client, false); err != nil {
 		t.Fatal(err)
 	}
 	if !client.renewCalled || client.statusSynced || guest.Status.State != policyv1alpha1.PartnerDiscoveryStateNotAvailable {
@@ -244,17 +248,17 @@ func TestReconcilePartnerDiscoveryTransportAndState(t *testing.T) {
 	client = &partnerDiscoveryTestClient{statusState: policyv1alpha1.PartnerDiscoveryStateAvailable}
 	guest.Status.State = policyv1alpha1.PartnerDiscoveryStateNotAvailable
 	guest.Annotations[policyv1alpha1.PartnerDiscoveryRenewalAnnotation] = "required"
-	if _, err := ReconcileGuestPartnerDiscovery(context.Background(), guest, client, false, c, scheme); err != nil {
+	if _, err := r.ReconcileGuestPartnerDiscovery(context.Background(), guest, client, false); err != nil {
 		t.Fatal(err)
 	}
 	if !client.statusSynced || guest.Annotations[policyv1alpha1.PartnerDiscoveryRenewalAnnotation] != "not-required" {
 		t.Fatalf("statusSynced = %v, renewal annotation = %q", client.statusSynced, guest.Annotations[policyv1alpha1.PartnerDiscoveryRenewalAnnotation])
 	}
 	client.statusErr = errors.New("status failed")
-	if _, err := ReconcileGuestPartnerDiscovery(context.Background(), guest, client, false, c, scheme); err == nil {
+	if _, err := r.ReconcileGuestPartnerDiscovery(context.Background(), guest, client, false); err == nil {
 		t.Fatal("expected status sync error")
 	}
-	if _, err := ReconcileGuestPartnerDiscovery(context.Background(), guest, client, true, c, scheme); err != nil {
+	if _, err := r.ReconcileGuestPartnerDiscovery(context.Background(), guest, client, true); err != nil {
 		t.Fatalf("REST guest callback path: %v", err)
 	}
 }
