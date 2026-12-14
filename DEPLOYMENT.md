@@ -155,14 +155,39 @@ helm upgrade --install agreement-exchanger dist/chart \
 
 ### 5. Application Tests
 
-Exec the tests. The samples are already configured for this scenario in the [samples folder](./config/samples/).
+> **Hint**: Make working copies of the [sample manifests](./config/samples/), for example at `/tmp/partnerdiscovery-guest.yaml` and `/tmp/federationagreement-guest.yaml`. Remove each copy's entire `status` section: these fields are populated by the Host, not applied by the Guest.
 
-Apply each sample to the `guest` namespace:
+#### 5a. PartnerDiscovery Test
+
+Apply the prepared PartnerDiscovery copy to the guest namespace:
 
 ```sh
-kubectl apply -f config/samples/policy_v1alpha1_partnerdiscovery.yaml
-kubectl apply -f config/samples/policy_v1alpha1_federationagreement.yaml
+kubectl apply -f /tmp/partnerdiscovery-guest.yaml
 ```
+
+For this local test deployment, simulate a host response by patching the host-side discovery with [`patch-resource.sh`](./hack/patch-resource.sh). The command takes the resource type, resource name in the Host namespace, and a test case:
+
+```sh
+./hack/patch-resource.sh discovery <name> <case>
+```
+
+For a discovery, `<case>` can be `accepted` or `denied` to simulate bypass negotiation, or `storefront` to populate the policy version, regions, and rules. 
+
+#### 5b. FederationAgreement Test
+
+In the prepared FederationAgreement copy, set `spec.latestVersionId` and `spec.preAgreementContextId` to the values reported in the guest-side PartnerDiscovery status. Both fields are required. Apply the FederationAgreement only after setting these values:
+
+```sh
+kubectl apply -f /tmp/federationagreement-guest.yaml
+```
+
+To simulate the host processing the agreement, patch the host-side resource:
+
+```sh
+./hack/patch-resource.sh agreement <name> <case>
+```
+
+Where `<case>` at moment can be `status` that does nothing.
 
 ### 6. Cleanup
 
