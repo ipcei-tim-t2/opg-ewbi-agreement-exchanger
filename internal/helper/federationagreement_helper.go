@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/google/cel-go/cel"
 	policyv1alpha1 "github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/api/operator/v1alpha1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -90,8 +91,19 @@ func (r *FederationAgreementReconciler) DeleteFederationAgreement(ctx context.Co
 	return ctrl.Result{}, nil
 }
 
-// EnforceUniquePreAgreementContext rejects agreements that reuse a context ID in the same namespace.
-func (r *FederationAgreementReconciler) EnforceUniquePreAgreementContext(ctx context.Context, agreement *policyv1alpha1.FederationAgreement) error {
+// ValidateFederationAgreement checks negotiation expressions and context uniqueness.
+func (r *FederationAgreementReconciler) ValidateFederationAgreement(ctx context.Context, agreement *policyv1alpha1.FederationAgreement) error {
+	if err := r.ValidateUniquePreAgreementContext(ctx, agreement); err != nil {
+		return fmt.Errorf("validate pre-agreement context: %w", err)
+	}
+	if err := r.ValidateNegotiationExpressions(agreement); err != nil {
+		return fmt.Errorf("validate negotiation expressions: %w", err)
+	}
+	return nil
+}
+
+// ValidateUniquePreAgreementContext rejects agreements that reuse a context ID in the same namespace.
+func (r *FederationAgreementReconciler) ValidateUniquePreAgreementContext(ctx context.Context, agreement *policyv1alpha1.FederationAgreement) error {
 	var agreements policyv1alpha1.FederationAgreementList
 	if err := r.Client.List(ctx, &agreements, client.InNamespace(agreement.Namespace)); err != nil {
 		return err
@@ -103,6 +115,46 @@ func (r *FederationAgreementReconciler) EnforceUniquePreAgreementContext(ctx con
 				"FederationAgreement %q in namespace %q already uses preAgreementContextId %q",
 				existing.Name, existing.Namespace, agreement.Spec.PreAgreementContextId,
 			)
+		}
+	}
+	return nil
+}
+
+// ValidateNegotiationExpressions checks CEL expressions without evaluating them.
+func (r *FederationAgreementReconciler) ValidateNegotiationExpressions(agreement *policyv1alpha1.FederationAgreement) error {
+	if agreement.Spec.Negotiation == nil {
+		return nil
+	}
+	// Offer fields can differ between partners, so their values have dynamic CEL types.
+	env, err := cel.NewEnv(cel.Variable("offer", cel.MapType(cel.StringType, cel.DynType)))
+	if err != nil {
+		return fmt.Errorf("create negotiation CEL environment: %w", err)
+	}
+
+	// Guest rules come from spec; Host rules may be absent from status.
+	policies := []struct {
+		name   string
+		policy *policyv1alpha1.NegotiationParameters
+	}{
+		{name: "guest", policy: &agreement.Spec.Negotiation.Parameters},
+	}
+	if agreement.Status.Negotiation != nil && agreement.Status.Negotiation.Parameters != nil {
+		policies = append(policies, struct {
+			name   string
+			policy *policyv1alpha1.NegotiationParameters
+		}{name: "host", policy: agreement.Status.Negotiation.Parameters})
+	}
+	for _, entry := range policies {
+		for _, rule := range entry.policy.Rules {
+			// Compile the CEL expression to check for syntax errors and type correctness.
+			ast, issues := env.Compile(rule.Expression)
+			if issues != nil && issues.Err() != nil {
+				return fmt.Errorf("%s rule %q: %w", entry.name, rule.ID, issues.Err())
+			}
+			// Reject expressions whose result is not statically known to be boolean.
+			if !ast.OutputType().IsExactType(cel.BoolType) {
+				return fmt.Errorf("%s rule %q must return bool, got %s", entry.name, rule.ID, ast.OutputType())
+			}
 		}
 	}
 	return nil

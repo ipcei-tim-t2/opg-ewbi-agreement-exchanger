@@ -34,12 +34,12 @@ import (
 )
 
 type FederationAgreementOperations interface {
+	// ValidateFederationAgreement checks negotiation expressions and context uniqueness.
+	ValidateFederationAgreement(context.Context, *policyv1alpha1.FederationAgreement) error
 	// GetExternalClient selects the configured transport client.
 	GetExternalClient(bool) helper.ExternalFederationAgreementClient
 	// DeleteFederationAgreement deletes the remote guest copy when needed and removes the local finalizer.
 	DeleteFederationAgreement(context.Context, *policyv1alpha1.FederationAgreement, bool) (ctrl.Result, error)
-	// EnforceUniquePreAgreementContext rejects agreements that reuse a context ID in the same namespace.
-	EnforceUniquePreAgreementContext(context.Context, *policyv1alpha1.FederationAgreement) error
 	// GetPartnerDiscovery finds the discovery matching the agreement's relation and context identifiers.
 	GetPartnerDiscovery(context.Context, policyv1alpha1.FederationAgreementRelation, string, string, string) (*policyv1alpha1.PartnerDiscovery, error)
 	// InitializeGuestFederationAgreement sets the guest state and creates the remote resource.
@@ -58,6 +58,8 @@ type FederationAgreementReconciler struct {
 	Scheme     *runtime.Scheme
 	Operations FederationAgreementOperations
 }
+
+const maxNegotiationRounds = 5
 
 // +kubebuilder:rbac:groups=policy.opg.ewbi.katalis.com,resources=federationagreements,verbs=*
 // +kubebuilder:rbac:groups=policy.opg.ewbi.katalis.com,resources=federationagreements/status,verbs=get;update;patch
@@ -128,7 +130,7 @@ func (r *FederationAgreementReconciler) Reconcile(ctx context.Context, req ctrl.
 			if err == nil {
 				err = patchErr
 			}
-		} else {
+		} else if err == nil && agreement.Status.State != policyv1alpha1.FederationAgreementStateFailed {
 			log.Info(">>> [FederationAgreement] SUCCESSFULLY Reconciled.", "name", agreement.Name, "namespace", agreement.Namespace)
 		}
 	}()
@@ -143,17 +145,17 @@ func (r *FederationAgreementReconciler) Reconcile(ctx context.Context, req ctrl.
 		return r.Operations.DeleteFederationAgreement(ctx, &agreement, isGuest)
 	}
 
+	// Validate the resource before adding a finalizer or creating remote resources.
+	if err := r.Operations.ValidateFederationAgreement(ctx, &agreement); err != nil {
+		agreement.Status.State = policyv1alpha1.FederationAgreementStateFailed
+		log.Error(err, ">>> [FederationAgreement] Validation failed", "name", agreement.Name, "namespace", agreement.Namespace)
+		return ctrl.Result{}, err
+	}
+
 	// Add the finalizer before normal reconciliation.
 	if controllerutil.AddFinalizer(&agreement, policyv1alpha1.FederationAgreementFinalizer) {
 		log.Info(">>> [FederationAgreement] Added finalizer to FederationAgreement", "name", agreement.Name, "namespace", agreement.Namespace)
 		return ctrl.Result{}, nil
-	}
-
-	// Check for uniqueness of the resource within the pre-agreement context before initiating further reconciliation.
-	if err := r.Operations.EnforceUniquePreAgreementContext(ctx, &agreement); err != nil {
-		log.Error(err, ">>> [FederationAgreement] Another agreement already uses this pre-agreement context.", "name", agreement.Name, "namespace", agreement.Namespace, "preAgreementContextId", agreement.Spec.PreAgreementContextId)
-		agreement.Status.State = policyv1alpha1.FederationAgreementStateFailed
-		return ctrl.Result{}, err
 	}
 
 	discovery, err := r.Operations.GetPartnerDiscovery(ctx, agreement.Spec.RelationType, agreement.Spec.LatestVersionId, agreement.Spec.PreAgreementContextId, agreement.Namespace)

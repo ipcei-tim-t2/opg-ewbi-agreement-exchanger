@@ -63,3 +63,22 @@ See the [PartnerDiscovery sample](../config/samples/policy_v1alpha1_partnerdisco
 The agreement flow is still under development. The Guest must provide the policy version code (`latestVersionId`) and the associated `preAgreementContextId` from discovery. The current implementation does not allow two parallel negotiations with the same Host using the same pre-agreement context.
 
 See the [FederationAgreement sample](../config/samples/policy_v1alpha1_federationagreement.yaml).
+
+#### Negotiation configuration
+
+`spec.negotiation` is optional and contains the Guest's parameters and offer.
+The controller's maximum round count is a constant (currently 5); the negotiation
+state machine that enforces it is not implemented yet.
+The Host configures its parameters in `status.negotiation.parameters` on the
+Host copy through the status subresource. Rules reuse the `PolicyRule` type: each
+expression uses an `offer` map, for example `offer.cpu > 0`, and must compile to
+a boolean. `priorityOrder` lists field names from highest to lowest priority.
+
+The controller checks expression syntax and result type, logs validation errors,
+sets the agreement state to `FAILED`, and stops reconciliation. This check
+is not admission validation: Kubernetes can store an invalid
+expression. The negotiation state machine and runtime evaluation are not implemented
+by this configuration alone. The Kubernetes transport copies the initial Guest
+configuration to the Host; subsequent offer synchronization is not yet implemented.
+
+The Guest manager needs status access to mirror Host status to its local copy.

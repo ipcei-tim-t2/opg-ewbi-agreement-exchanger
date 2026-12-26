@@ -35,6 +35,42 @@ import (
 	"github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/internal/helper"
 )
 
+func TestFederationAgreementInvalidNegotiationStopsReconciliation(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := policyv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	agreement := &policyv1alpha1.FederationAgreement{
+		ObjectMeta: metav1.ObjectMeta{Name: "invalid-agreement", Namespace: "default"},
+		Spec: policyv1alpha1.FederationAgreementSpec{
+			RelationType: policyv1alpha1.FederationAgreementRelationHost,
+			Negotiation: &policyv1alpha1.NegotiationSpec{
+				Parameters: policyv1alpha1.NegotiationParameters{
+					Rules: []policyv1alpha1.PolicyRule{{
+						ID: "invalid", Target: policyv1alpha1.PartnerDiscoveryRelationGuest, Expression: "1",
+					}},
+				},
+			},
+		},
+	}
+	k8sClient := fake.NewClientBuilder().WithScheme(scheme).
+		WithStatusSubresource(agreement).WithObjects(agreement).Build()
+	reconciler := &FederationAgreementReconciler{Client: k8sClient, Scheme: scheme, Operations: &helper.FederationAgreementReconciler{Client: k8sClient}}
+	key := types.NamespacedName{Name: agreement.Name, Namespace: agreement.Namespace}
+	for i := 0; i < 2; i++ {
+		if _, err := reconciler.Reconcile(context.Background(), reconcile.Request{NamespacedName: key}); err == nil {
+			t.Fatal("expected invalid negotiation error")
+		}
+		got := &policyv1alpha1.FederationAgreement{}
+		if err := k8sClient.Get(context.Background(), key, got); err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Finalizers) != 0 || got.Status.State != policyv1alpha1.FederationAgreementStateFailed {
+			t.Fatalf("invalid negotiation must not proceed: %#v", got)
+		}
+	}
+}
+
 var _ = Describe("FederationAgreement Controller", func() {
 	Context("When reconciling a resource", func() {
 		const (
@@ -227,9 +263,6 @@ func TestFederationAgreementRejectsDuplicateContextForHostAndGuest(t *testing.T)
 				Name: agreement.Name, Namespace: agreement.Namespace,
 			}}
 
-			if _, err := reconciler.Reconcile(context.Background(), request); err != nil {
-				t.Fatalf("reconcile to add finalizer: %v", err)
-			}
 			if _, err := reconciler.Reconcile(context.Background(), request); err == nil {
 				t.Fatal("expected duplicate context ID to stop reconciliation")
 			}
@@ -240,6 +273,9 @@ func TestFederationAgreementRejectsDuplicateContextForHostAndGuest(t *testing.T)
 			}
 			if got.Status.State != policyv1alpha1.FederationAgreementStateFailed {
 				t.Fatalf("state = %q, want %q", got.Status.State, policyv1alpha1.FederationAgreementStateFailed)
+			}
+			if len(got.Finalizers) != 0 {
+				t.Fatalf("validation must run before adding a finalizer: %v", got.Finalizers)
 			}
 		})
 	}

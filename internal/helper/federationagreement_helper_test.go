@@ -19,6 +19,7 @@ package helper
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	policyv1alpha1 "github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/api/operator/v1alpha1"
@@ -26,6 +27,45 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
+
+func TestValidateNegotiationExpressions(t *testing.T) {
+	tests := []struct {
+		name    string
+		guest   string
+		host    string
+		wantErr string
+	}{
+		{name: "valid", guest: `offer.cpu > 0`, host: `offer.sla == "gold"`},
+		{name: "guest syntax", guest: `offer.cpu >`, wantErr: `guest rule "guest"`},
+		{name: "guest non boolean", guest: `1 + 2`, wantErr: "must return bool"},
+		{name: "host syntax", guest: `true`, host: `offer.`, wantErr: `host rule "host"`},
+		{name: "unknown variable", guest: `other > 1`, wantErr: `guest rule "guest"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			agreement := &policyv1alpha1.FederationAgreement{
+				Spec: policyv1alpha1.FederationAgreementSpec{
+					Negotiation: &policyv1alpha1.NegotiationSpec{
+						Parameters: policyv1alpha1.NegotiationParameters{Rules: []policyv1alpha1.PolicyRule{
+							{ID: "guest", Target: policyv1alpha1.PartnerDiscoveryRelationGuest, Expression: tt.guest},
+						}},
+					},
+				},
+			}
+			if tt.host != "" {
+				agreement.Status.Negotiation = &policyv1alpha1.NegotiationStatus{
+					Parameters: &policyv1alpha1.NegotiationParameters{Rules: []policyv1alpha1.PolicyRule{
+						{ID: "host", Target: policyv1alpha1.PartnerDiscoveryRelationHost, Expression: tt.host},
+					}},
+				}
+			}
+			err := (&FederationAgreementReconciler{}).ValidateNegotiationExpressions(agreement)
+			if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
+				t.Fatalf("validation error %v, want substring %q", err, tt.wantErr)
+			}
+		})
+	}
+}
 
 type federationAgreementTestClient struct {
 	createErr, deleteErr, statusErr error
@@ -107,18 +147,41 @@ func TestGetPartnerDiscovery(t *testing.T) {
 	}
 }
 
-func TestEnforceUniquePreAgreementContext(t *testing.T) {
+func TestValidateUniquePreAgreementContext(t *testing.T) {
 	first := newFederationAgreementTestAgreement("first", policyv1alpha1.FederationAgreementRelationHost, "shared")
 	duplicate := newFederationAgreementTestAgreement("duplicate", policyv1alpha1.FederationAgreementRelationGuest, "shared")
 	unique := newFederationAgreementTestAgreement("unique", policyv1alpha1.FederationAgreementRelationHost, "unique")
 	c := fake.NewClientBuilder().WithScheme(newFederationAgreementTestScheme(t)).WithObjects(first, duplicate, unique).Build()
 
 	r := &FederationAgreementReconciler{Client: c}
-	if err := r.EnforceUniquePreAgreementContext(context.Background(), first); err == nil {
+	if err := r.ValidateUniquePreAgreementContext(context.Background(), first); err == nil {
 		t.Fatal("expected duplicate context to be rejected")
 	}
-	if err := r.EnforceUniquePreAgreementContext(context.Background(), unique); err != nil {
+	if err := r.ValidateUniquePreAgreementContext(context.Background(), unique); err != nil {
 		t.Fatalf("unique context rejected: %v", err)
+	}
+}
+
+func TestValidateFederationAgreement(t *testing.T) {
+	first := newFederationAgreementTestAgreement("first", policyv1alpha1.FederationAgreementRelationHost, "shared")
+	duplicate := newFederationAgreementTestAgreement("duplicate", policyv1alpha1.FederationAgreementRelationGuest, "shared")
+	unique := newFederationAgreementTestAgreement("unique", policyv1alpha1.FederationAgreementRelationHost, "unique")
+	c := fake.NewClientBuilder().WithScheme(newFederationAgreementTestScheme(t)).WithObjects(first, duplicate, unique).Build()
+	r := &FederationAgreementReconciler{Client: c}
+
+	if err := r.ValidateFederationAgreement(context.Background(), unique); err != nil {
+		t.Fatalf("valid agreement rejected: %v", err)
+	}
+	if err := r.ValidateFederationAgreement(context.Background(), first); err == nil || !strings.Contains(err.Error(), "pre-agreement context") {
+		t.Fatalf("expected duplicate context error, got %v", err)
+	}
+	unique.Spec.Negotiation = &policyv1alpha1.NegotiationSpec{
+		Parameters: policyv1alpha1.NegotiationParameters{
+			Rules: []policyv1alpha1.PolicyRule{{ID: "invalid", Expression: "1"}},
+		},
+	}
+	if err := r.ValidateFederationAgreement(context.Background(), unique); err == nil || !strings.Contains(err.Error(), "negotiation expressions") {
+		t.Fatalf("expected negotiation expression error, got %v", err)
 	}
 }
 
