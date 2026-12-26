@@ -190,7 +190,7 @@ func main() {
 	if err := (&controller.PartnerDiscoveryReconciler{
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
-		Operations: &helper.PartnerDiscoveryReconciler{
+		PartnerDiscoveryOperations: &helper.PartnerDiscoveryReconciler{
 			Client: mgr.GetClient(),
 			Scheme: mgr.GetScheme(),
 			K8sClient: &k8s.PartnerDiscoveryReconciler{
@@ -209,7 +209,7 @@ func main() {
 	if err := (&controller.FederationAgreementReconciler{
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
-		Operations: &helper.FederationAgreementReconciler{
+		FederationAgreementOperations: &helper.FederationAgreementReconciler{
 			Client: mgr.GetClient(),
 			K8sClient: &k8s.FederationAgreementReconciler{
 				Client: mgr.GetClient(),

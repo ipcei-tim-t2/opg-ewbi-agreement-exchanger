@@ -73,6 +73,8 @@ The Host configures its parameters in `status.negotiation.parameters` on the
 Host copy through the status subresource. Rules reuse the `PolicyRule` type: each
 expression uses an `offer` map, for example `offer.cpu > 0`, and must compile to
 a boolean. `priorityOrder` lists field names from highest to lowest priority.
+Fields omitted from a partner's response are treated as accepted without explicit
+acknowledgement.
 
 The controller checks expression syntax and result type, logs validation errors,
 sets the agreement state to `FAILED`, and stops reconciliation. This check

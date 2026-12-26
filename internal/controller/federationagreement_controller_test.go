@@ -55,7 +55,7 @@ func TestFederationAgreementInvalidNegotiationStopsReconciliation(t *testing.T) 
 	}
 	k8sClient := fake.NewClientBuilder().WithScheme(scheme).
 		WithStatusSubresource(agreement).WithObjects(agreement).Build()
-	reconciler := &FederationAgreementReconciler{Client: k8sClient, Scheme: scheme, Operations: &helper.FederationAgreementReconciler{Client: k8sClient}}
+	reconciler := &FederationAgreementReconciler{Client: k8sClient, Scheme: scheme, FederationAgreementOperations: &helper.FederationAgreementReconciler{Client: k8sClient}}
 	key := types.NamespacedName{Name: agreement.Name, Namespace: agreement.Namespace}
 	for i := 0; i < 2; i++ {
 		if _, err := reconciler.Reconcile(context.Background(), reconcile.Request{NamespacedName: key}); err == nil {
@@ -163,7 +163,7 @@ var _ = Describe("FederationAgreement Controller", func() {
 			controllerReconciler := &FederationAgreementReconciler{
 				Client:     k8sClient,
 				Scheme:     k8sClient.Scheme(),
-				Operations: &helper.FederationAgreementReconciler{Client: k8sClient},
+				FederationAgreementOperations: &helper.FederationAgreementReconciler{Client: k8sClient},
 			}
 
 			_, err := controllerReconciler.Reconcile(ctx, reconcile.Request{
@@ -258,7 +258,7 @@ func TestFederationAgreementRejectsDuplicateContextForHostAndGuest(t *testing.T)
 				WithStatusSubresource(&policyv1alpha1.FederationAgreement{}).
 				WithObjects(agreement, existing).
 				Build()
-			reconciler := &FederationAgreementReconciler{Client: k8sClient, Scheme: scheme, Operations: &helper.FederationAgreementReconciler{Client: k8sClient}}
+			reconciler := &FederationAgreementReconciler{Client: k8sClient, Scheme: scheme, FederationAgreementOperations: &helper.FederationAgreementReconciler{Client: k8sClient}}
 			request := reconcile.Request{NamespacedName: types.NamespacedName{
 				Name: agreement.Name, Namespace: agreement.Namespace,
 			}}
@@ -291,7 +291,7 @@ func TestFederationAgreementReconcileWaitsForAvailablePartnerDiscovery(t *testin
 		WithStatusSubresource(&policyv1alpha1.FederationAgreement{}).
 		WithObjects(discovery, agreement).
 		Build()
-	r := &FederationAgreementReconciler{Client: c, Scheme: scheme, Operations: &helper.FederationAgreementReconciler{Client: c}}
+	r := &FederationAgreementReconciler{Client: c, Scheme: scheme, FederationAgreementOperations: &helper.FederationAgreementReconciler{Client: c}}
 	req := reconcile.Request{NamespacedName: types.NamespacedName{Name: agreement.Name, Namespace: agreement.Namespace}}
 
 	if _, err := r.Reconcile(context.Background(), req); err != nil {
@@ -315,7 +315,7 @@ func TestFederationAgreementReconcileFailsWithoutExternalClient(t *testing.T) {
 		WithStatusSubresource(&policyv1alpha1.FederationAgreement{}).
 		WithObjects(discovery, agreement).
 		Build()
-	r := &FederationAgreementReconciler{Client: c, Scheme: scheme, Operations: &helper.FederationAgreementReconciler{Client: c}}
+	r := &FederationAgreementReconciler{Client: c, Scheme: scheme, FederationAgreementOperations: &helper.FederationAgreementReconciler{Client: c}}
 	req := reconcile.Request{NamespacedName: types.NamespacedName{Name: agreement.Name, Namespace: agreement.Namespace}}
 
 	if _, err := r.Reconcile(context.Background(), req); err == nil {

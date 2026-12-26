@@ -241,10 +241,6 @@ spec:
                         maxItems: 100
                         type: array
                     type: object
-                  pendingAckFields:
-                    items:
-                      type: string
-                    type: array
                   state:
                     type: string
                 type: object

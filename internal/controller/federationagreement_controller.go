@@ -55,8 +55,8 @@ type FederationAgreementOperations interface {
 // FederationAgreementReconciler coordinates local and remote reconciliation of a FederationAgreement.
 type FederationAgreementReconciler struct {
 	client.Client
-	Scheme     *runtime.Scheme
-	Operations FederationAgreementOperations
+	Scheme *runtime.Scheme
+	FederationAgreementOperations
 }
 
 const maxNegotiationRounds = 5
@@ -142,11 +142,11 @@ func (r *FederationAgreementReconciler) Reconcile(ctx context.Context, req ctrl.
 
 	// Handle deletion
 	if !agreement.GetDeletionTimestamp().IsZero() {
-		return r.Operations.DeleteFederationAgreement(ctx, &agreement, isGuest)
+		return r.DeleteFederationAgreement(ctx, &agreement, isGuest)
 	}
 
 	// Validate the resource before adding a finalizer or creating remote resources.
-	if err := r.Operations.ValidateFederationAgreement(ctx, &agreement); err != nil {
+	if err := r.ValidateFederationAgreement(ctx, &agreement); err != nil {
 		agreement.Status.State = policyv1alpha1.FederationAgreementStateFailed
 		log.Error(err, ">>> [FederationAgreement] Validation failed", "name", agreement.Name, "namespace", agreement.Namespace)
 		return ctrl.Result{}, err
@@ -158,13 +158,13 @@ func (r *FederationAgreementReconciler) Reconcile(ctx context.Context, req ctrl.
 		return ctrl.Result{}, nil
 	}
 
-	discovery, err := r.Operations.GetPartnerDiscovery(ctx, agreement.Spec.RelationType, agreement.Spec.LatestVersionId, agreement.Spec.PreAgreementContextId, agreement.Namespace)
+	discovery, err := r.GetPartnerDiscovery(ctx, agreement.Spec.RelationType, agreement.Spec.LatestVersionId, agreement.Spec.PreAgreementContextId, agreement.Namespace)
 	if err != nil {
 		log.Error(err, ">>> [FederationAgreement] Should always have a parent PartnerDiscovery.", "name", agreement.Name, "namespace", agreement.Namespace, "relationType", agreement.Spec.RelationType, "latestVersionId", agreement.Spec.LatestVersionId, "preAgreementContextId", agreement.Spec.PreAgreementContextId)
 		return ctrl.Result{}, err
 	}
 	isRest := IsRestTechnology(discovery.Spec.FederationData.TechnologyType)
-	extClient := r.Operations.GetExternalClient(isRest)
+	extClient := r.GetExternalClient(isRest)
 	// A guest always needs a client; a host only needs one for REST callbacks.
 	if extClient == nil && (isGuest || isRest) {
 		err := errors.New("FederationAgreement client is not configured for the selected technologyType")
@@ -182,16 +182,16 @@ func (r *FederationAgreementReconciler) Reconcile(ctx context.Context, req ctrl.
 	if agreement.Status.State == "" {
 		setResourceID(agreement.Labels, policyv1alpha1.FederationAgreementIdLabel, "agreement", discovery.Spec.FederationData.OrigOPFederationId, discovery.Spec.FederationData.OrigOPCountryCode)
 		if isGuest {
-			return r.Operations.InitializeGuestFederationAgreement(ctx, &agreement, discovery, extClient)
+			return r.InitializeGuestFederationAgreement(ctx, &agreement, discovery, extClient)
 		}
-		return r.Operations.InitializeHostFederationAgreement(&agreement, discovery)
+		return r.InitializeHostFederationAgreement(&agreement, discovery)
 	}
 
 	// Reconcile existing FederationAgreement resources.
 	if isGuest {
-		return r.Operations.ReconcileGuestFederationAgreement(ctx, &agreement, discovery, extClient, isRest)
+		return r.ReconcileGuestFederationAgreement(ctx, &agreement, discovery, extClient, isRest)
 	}
-	return r.Operations.ReconcileHostFederationAgreement(ctx, &agreement, discovery, extClient, isRest)
+	return r.ReconcileHostFederationAgreement(ctx, &agreement, discovery, extClient, isRest)
 }
 
 // SetupWithManager sets up the controller with the Manager.

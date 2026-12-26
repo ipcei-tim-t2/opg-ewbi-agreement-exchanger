@@ -125,9 +125,6 @@ type NegotiationStatus struct {
 	History []NegotiationHistoryEntry `json:"history,omitempty"`
 
 	// +optional
-	PendingAckFields []string `json:"pendingAckFields,omitempty"`
-
-	// +optional
 	ConflictReason string `json:"conflictReason,omitempty"`
 }
 

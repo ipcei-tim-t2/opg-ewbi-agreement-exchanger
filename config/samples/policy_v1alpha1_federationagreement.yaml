@@ -58,5 +58,3 @@ status:
         offer:
           cpuMillis: 1500
           memoryMiB: 4096
-    pendingAckFields:
-      - slaTier

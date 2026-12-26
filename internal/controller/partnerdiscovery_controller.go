@@ -50,8 +50,8 @@ type PartnerDiscoveryOperations interface {
 // PartnerDiscoveryReconciler reconciles a PartnerDiscovery object
 type PartnerDiscoveryReconciler struct {
 	client.Client
-	Scheme     *runtime.Scheme
-	Operations PartnerDiscoveryOperations
+	Scheme *runtime.Scheme
+	PartnerDiscoveryOperations
 }
 
 // +kubebuilder:rbac:groups=policy.opg.ewbi.katalis.com,resources=partnerdiscoveries,verbs=*
@@ -134,10 +134,10 @@ func (r *PartnerDiscoveryReconciler) Reconcile(ctx context.Context, req ctrl.Req
 
 	// Handle deletion.
 	if !discovery.GetDeletionTimestamp().IsZero() {
-		return r.Operations.DeletePartnerDiscovery(ctx, &discovery, isGuest, isRest)
+		return r.DeletePartnerDiscovery(ctx, &discovery, isGuest, isRest)
 	}
 
-	externalClient := r.Operations.GetExternalClient(isRest)
+	externalClient := r.GetExternalClient(isRest)
 
 	// Add the finalizer before normal reconciliation.
 	if controllerutil.AddFinalizer(&discovery, policyv1alpha1.PartnerDiscoveryFinalizer) {
@@ -154,16 +154,16 @@ func (r *PartnerDiscoveryReconciler) Reconcile(ctx context.Context, req ctrl.Req
 	if discovery.Status.State == "" {
 		setResourceID(discovery.Labels, policyv1alpha1.PartnerDiscoveryIdLabel, "discovery", federationData.OrigOPFederationId, federationData.OrigOPCountryCode)
 		if isGuest {
-			return r.Operations.InitializeGuestPartnerDiscovery(ctx, &discovery, externalClient)
+			return r.InitializeGuestPartnerDiscovery(ctx, &discovery, externalClient)
 		}
-		return r.Operations.InitializeHostPartnerDiscovery(&discovery)
+		return r.InitializeHostPartnerDiscovery(&discovery)
 	}
 
 	// Handle existing PartnerDiscovery resources.
 	if isGuest {
-		return r.Operations.ReconcileGuestPartnerDiscovery(ctx, &discovery, externalClient, isRest)
+		return r.ReconcileGuestPartnerDiscovery(ctx, &discovery, externalClient, isRest)
 	}
-	return r.Operations.ReconcileHostPartnerDiscovery(ctx, &discovery, externalClient, isRest)
+	return r.ReconcileHostPartnerDiscovery(ctx, &discovery, externalClient, isRest)
 }
 
 // SetupWithManager sets up the controller with the Manager.
