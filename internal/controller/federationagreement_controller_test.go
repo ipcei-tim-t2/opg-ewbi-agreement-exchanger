@@ -161,8 +161,8 @@ var _ = Describe("FederationAgreement Controller", func() {
 		It("should successfully reconcile the resource", func() {
 			By("Reconciling the created resource")
 			controllerReconciler := &FederationAgreementReconciler{
-				Client:     k8sClient,
-				Scheme:     k8sClient.Scheme(),
+				Client:                        k8sClient,
+				Scheme:                        k8sClient.Scheme(),
 				FederationAgreementOperations: &helper.FederationAgreementReconciler{Client: k8sClient},
 			}
 

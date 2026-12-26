@@ -93,8 +93,8 @@ var _ = Describe("PartnerDiscovery Controller", func() {
 		It("should successfully reconcile the resource", func() {
 			By("Reconciling the created resource")
 			controllerReconciler := &PartnerDiscoveryReconciler{
-				Client:     k8sClient,
-				Scheme:     k8sClient.Scheme(),
+				Client:                     k8sClient,
+				Scheme:                     k8sClient.Scheme(),
 				PartnerDiscoveryOperations: &helper.PartnerDiscoveryReconciler{Client: k8sClient, Scheme: k8sClient.Scheme()},
 			}
 
@@ -243,7 +243,7 @@ func TestGuestPartnerDiscoveryGetsResourceIDLabel(t *testing.T) {
 			Build(),
 		Scheme: scheme,
 	}
-	reconciler.Operations = &helper.PartnerDiscoveryReconciler{Client: reconciler.Client, Scheme: scheme, RestClient: stub}
+	reconciler.PartnerDiscoveryOperations = &helper.PartnerDiscoveryReconciler{Client: reconciler.Client, Scheme: scheme, RestClient: stub}
 
 	request := reconcile.Request{NamespacedName: types.NamespacedName{
 		Name: discovery.Name, Namespace: discovery.Namespace,
@@ -301,8 +301,8 @@ func TestGuestManualRenewalSendsRequestAndWaitsForHostStatus(t *testing.T) {
 		Build()
 	externalClient := &partnerDiscoveryClientStub{}
 	reconciler := &PartnerDiscoveryReconciler{
-		Client:     k8sClient,
-		Scheme:     scheme,
+		Client:                     k8sClient,
+		Scheme:                     scheme,
 		PartnerDiscoveryOperations: &helper.PartnerDiscoveryReconciler{Client: k8sClient, Scheme: scheme, K8sClient: externalClient},
 	}
 
@@ -424,8 +424,8 @@ func TestGuestPartnerDiscoveryDeletionPersistsFinalizerRemoval(t *testing.T) {
 
 	externalClient := &partnerDiscoveryClientStub{}
 	reconciler := &PartnerDiscoveryReconciler{
-		Client:     k8sClient,
-		Scheme:     scheme,
+		Client:                     k8sClient,
+		Scheme:                     scheme,
 		PartnerDiscoveryOperations: &helper.PartnerDiscoveryReconciler{Client: k8sClient, Scheme: scheme, K8sClient: externalClient},
 	}
 	_, err := reconciler.Reconcile(ctx, reconcile.Request{
@@ -483,9 +483,9 @@ func TestPartnerDiscoveryReconcileErrorHandling(t *testing.T) {
 				WithObjects(discovery).
 				Build()
 			r := &PartnerDiscoveryReconciler{
-				Client:     c,
-				Scheme:     scheme,
-				PartnerDiscoveryOperations: &helper.PartnerDiscoveryReconciler{Client: c, Scheme: scheme, RestClient: &partnerdiscoveryClientStub{createErr: tt.createErr}},
+				Client:                     c,
+				Scheme:                     scheme,
+				PartnerDiscoveryOperations: &helper.PartnerDiscoveryReconciler{Client: c, Scheme: scheme, RestClient: &partnerDiscoveryClientStub{createErr: tt.createErr}},
 			}
 			req := reconcile.Request{NamespacedName: types.NamespacedName{Name: discovery.Name, Namespace: discovery.Namespace}}
 			if _, err := r.Reconcile(context.Background(), req); err == nil {
