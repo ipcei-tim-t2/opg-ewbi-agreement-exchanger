@@ -19,14 +19,125 @@ package helper
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
 	policyv1alpha1 "github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/api/operator/v1alpha1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
+
+func persistTestNegotiationHistory(t *testing.T, agreement *policyv1alpha1.FederationAgreement, maxRounds int) error {
+	t.Helper()
+	agreement.Name = "negotiation"
+	agreement.ResourceVersion = "1"
+	c := fake.NewClientBuilder().WithScheme(newFederationAgreementTestScheme(t)).
+		WithStatusSubresource(agreement).WithObjects(agreement.DeepCopy()).Build()
+	return (&FederationAgreementReconciler{Client: c}).persistNegotiationHistory(context.Background(), agreement, agreement.DeepCopy(), maxRounds)
+}
+
+func TestPersistNegotiationHistoryRejectsOutOfTurnAndStopsAtLimit(t *testing.T) {
+	const maxRounds = 5
+	agreement := &policyv1alpha1.FederationAgreement{
+		Spec: policyv1alpha1.FederationAgreementSpec{Negotiation: &policyv1alpha1.NegotiationSpec{
+			Offer: policyv1alpha1.FederationAgreementOffers{"cpu": {Raw: []byte("1")}},
+		}},
+		Status: policyv1alpha1.FederationAgreementStatus{Negotiation: &policyv1alpha1.NegotiationStatus{
+			Offer: policyv1alpha1.FederationAgreementOffers{"cpu": {Raw: []byte("2")}},
+		}},
+	}
+	if err := persistTestNegotiationHistory(t, agreement, maxRounds); err != nil || len(agreement.Status.Negotiation.History) != 2 {
+		t.Fatalf("initial offers: err=%v", err)
+	}
+	host := agreement.Status.Negotiation
+	host.Offer["cpu"] = apiextensionsv1.JSON{Raw: []byte("3")}
+	if err := persistTestNegotiationHistory(t, agreement, maxRounds); err != nil || len(agreement.Status.Negotiation.History) != 2 {
+		t.Fatalf("out-of-turn host offer: err=%v", err)
+	}
+	host.Offer["cpu"] = apiextensionsv1.JSON{Raw: []byte("2")}
+	for round := 3; round <= maxRounds; round++ {
+		if round%2 == 1 {
+			agreement.Spec.Negotiation.Offer["cpu"] = apiextensionsv1.JSON{Raw: []byte(fmt.Sprint(round * 10))}
+		} else {
+			host.Offer["cpu"] = apiextensionsv1.JSON{Raw: []byte(fmt.Sprint(round * 10))}
+		}
+		if err := persistTestNegotiationHistory(t, agreement, maxRounds); err != nil {
+			t.Fatalf("round %d: err=%v", round, err)
+		}
+		host = agreement.Status.Negotiation
+		if host.CurrentRound != int64(round) || host.History[round-1].Round != int64(round) {
+			t.Fatalf("unexpected round %d: %#v", round, host)
+		}
+	}
+	host.Offer["cpu"] = apiextensionsv1.JSON{Raw: []byte("100")}
+	if err := persistTestNegotiationHistory(t, agreement, maxRounds); err != nil || len(agreement.Status.Negotiation.History) != maxRounds {
+		t.Fatalf("round limit: err=%v history=%d", err, len(agreement.Status.Negotiation.History))
+	}
+}
+
+func TestPersistNegotiationHistoryValidatesRounds(t *testing.T) {
+	agreement := &policyv1alpha1.FederationAgreement{
+		Spec: policyv1alpha1.FederationAgreementSpec{Negotiation: &policyv1alpha1.NegotiationSpec{}},
+		Status: policyv1alpha1.FederationAgreementStatus{Negotiation: &policyv1alpha1.NegotiationStatus{
+			Offer: policyv1alpha1.FederationAgreementOffers{"cpu": {Raw: []byte("1")}},
+		}},
+	}
+	if err := persistTestNegotiationHistory(t, agreement, 1); err != nil ||
+		len(agreement.Status.Negotiation.History) != 1 || agreement.Status.Negotiation.CurrentRound != 1 {
+		t.Fatalf("single-round limit: err=%v status=%#v", err, agreement.Status.Negotiation)
+	}
+	if err := persistTestNegotiationHistory(t, agreement, 1); err != nil || len(agreement.Status.Negotiation.History) != 1 {
+		t.Fatalf("single-round limit must not record a host turn: err=%v", err)
+	}
+	agreement.Status.Negotiation.History[0].Round = 2
+	if err := persistTestNegotiationHistory(t, agreement, 1); err == nil {
+		t.Fatal("expected invalid history error at the round limit")
+	}
+	if err := persistTestNegotiationHistory(t, agreement, 5); err == nil {
+		t.Fatal("expected invalid history error")
+	}
+}
+
+func TestPersistNegotiationHistoryRejectsConcurrentStatusUpdate(t *testing.T) {
+	ctx := context.Background()
+	agreement := &policyv1alpha1.FederationAgreement{
+		ObjectMeta: metav1.ObjectMeta{Name: "negotiation", Namespace: "default"},
+		Spec: policyv1alpha1.FederationAgreementSpec{Negotiation: &policyv1alpha1.NegotiationSpec{
+			Offer: policyv1alpha1.FederationAgreementOffers{"cpu": {Raw: []byte("1")}},
+		}},
+		Status: policyv1alpha1.FederationAgreementStatus{Negotiation: &policyv1alpha1.NegotiationStatus{
+			Offer: policyv1alpha1.FederationAgreementOffers{"cpu": {Raw: []byte("2")}},
+		}},
+	}
+	c := fake.NewClientBuilder().WithScheme(newFederationAgreementTestScheme(t)).
+		WithStatusSubresource(agreement).WithObjects(agreement).Build()
+	key := types.NamespacedName{Name: agreement.Name, Namespace: agreement.Namespace}
+	stale := &policyv1alpha1.FederationAgreement{}
+	if err := c.Get(ctx, key, stale); err != nil {
+		t.Fatal(err)
+	}
+	original := stale.DeepCopy()
+	concurrent := stale.DeepCopy()
+	concurrent.Status.Negotiation.Offer["cpu"] = apiextensionsv1.JSON{Raw: []byte("3")}
+	if err := c.Status().Update(ctx, concurrent); err != nil {
+		t.Fatal(err)
+	}
+	err := (&FederationAgreementReconciler{Client: c}).persistNegotiationHistory(ctx, stale, original, 5)
+	if !apierrors.IsConflict(err) || len(stale.Status.Negotiation.History) != 0 {
+		t.Fatalf("expected conflict and restored status, got err=%v status=%#v", err, stale.Status.Negotiation)
+	}
+	if err := c.Get(ctx, key, concurrent); err != nil {
+		t.Fatal(err)
+	}
+	if string(concurrent.Status.Negotiation.Offer["cpu"].Raw) != "3" || len(concurrent.Status.Negotiation.History) != 0 {
+		t.Fatalf("concurrent update was overwritten: %#v", concurrent.Status.Negotiation)
+	}
+}
 
 func TestValidateNegotiationExpressions(t *testing.T) {
 	tests := []struct {
@@ -240,10 +351,10 @@ func TestInitializeAndReconcileFederationAgreement(t *testing.T) {
 	}
 
 	client = &federationAgreementTestClient{}
-	if _, err := r.ReconcileHostFederationAgreement(context.Background(), host, discovery, client, false); err != nil || client.statusSynced {
+	if _, err := r.ReconcileHostFederationAgreement(context.Background(), host, host.DeepCopy(), discovery, client, false, 5); err != nil || client.statusSynced {
 		t.Fatalf("K8s host: statusSynced = %v, err = %v", client.statusSynced, err)
 	}
-	if _, err := r.ReconcileHostFederationAgreement(context.Background(), host, discovery, client, true); err != nil || !client.statusSynced {
+	if _, err := r.ReconcileHostFederationAgreement(context.Background(), host, host.DeepCopy(), discovery, client, true, 5); err != nil || !client.statusSynced {
 		t.Fatalf("REST host: statusSynced = %v, err = %v", client.statusSynced, err)
 	}
 

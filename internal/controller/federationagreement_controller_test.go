@@ -23,6 +23,7 @@ import (
 	"github.com/google/uuid"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -68,6 +69,74 @@ func TestFederationAgreementInvalidNegotiationStopsReconciliation(t *testing.T) 
 		if len(got.Finalizers) != 0 || got.Status.State != policyv1alpha1.FederationAgreementStateFailed {
 			t.Fatalf("invalid negotiation must not proceed: %#v", got)
 		}
+	}
+}
+
+func TestFederationAgreementRecordsAlternatingNegotiationTurns(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := policyv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	agreement := newTestFederationAgreement("negotiation", policyv1alpha1.FederationAgreementRelationHost, "context")
+	agreement.Labels["test"] = "value"
+	agreement.Annotations = map[string]string{"test": "value"}
+	agreement.Spec.Negotiation = &policyv1alpha1.NegotiationSpec{
+		Offer: policyv1alpha1.FederationAgreementOffers{"cpu": {Raw: []byte("2000")}},
+	}
+	agreement.Status.State = policyv1alpha1.FederationAgreementStateAvailable
+	agreement.Status.Negotiation = &policyv1alpha1.NegotiationStatus{}
+	discovery := newTestParentDiscovery(policyv1alpha1.PartnerDiscoveryRelationHost, policyv1alpha1.PartnerDiscoveryTechnologyK8s, "context")
+	c := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(agreement).WithObjects(agreement, discovery).Build()
+	r := &FederationAgreementReconciler{Client: c, Scheme: scheme, FederationAgreementOperations: &helper.FederationAgreementReconciler{Client: c}}
+	key := types.NamespacedName{Name: agreement.Name, Namespace: agreement.Namespace}
+	ctx := context.Background()
+	reconcileOnce := func() *policyv1alpha1.FederationAgreement {
+		t.Helper()
+		if _, err := r.Reconcile(ctx, reconcile.Request{NamespacedName: key}); err != nil {
+			t.Fatal(err)
+		}
+		got := &policyv1alpha1.FederationAgreement{}
+		if err := c.Get(ctx, key, got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	got := reconcileOnce()
+	if len(got.Status.Negotiation.History) != 0 {
+		t.Fatal("empty host offer must not start negotiation")
+	}
+	got.Status.Negotiation.Offer = policyv1alpha1.FederationAgreementOffers{"cpu": {Raw: []byte("1500")}}
+	if err := c.Status().Update(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	got = reconcileOnce()
+	if len(got.Status.Negotiation.History) != 2 || got.Status.Negotiation.CurrentRound != 2 ||
+		got.Status.Negotiation.History[0].Round != 1 || got.Status.Negotiation.History[1].Round != 2 {
+		t.Fatalf("unexpected initial history: %#v", got.Status.Negotiation)
+	}
+	version := got.ResourceVersion
+	got = reconcileOnce()
+	if got.ResourceVersion != version {
+		t.Fatal("repeated reconciliation must not write status")
+	}
+	got.Spec.Negotiation.Offer["cpu"] = apiextensionsv1.JSON{Raw: []byte("1800")}
+	if err := c.Update(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	got = reconcileOnce()
+	if len(got.Status.Negotiation.History) != 3 || got.Status.Negotiation.History[2].Partner != policyv1alpha1.FederationAgreementRelationGuest ||
+		got.Status.Negotiation.CurrentRound != 3 || string(got.Status.Negotiation.History[0].Offer["cpu"].Raw) != "2000" {
+		t.Fatalf("unexpected guest turn: %#v", got.Status.Negotiation)
+	}
+	got.Status.Negotiation.Offer["cpu"] = apiextensionsv1.JSON{Raw: []byte("1700")}
+	if err := c.Status().Update(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	got = reconcileOnce()
+	if len(got.Status.Negotiation.History) != 4 || got.Status.Negotiation.History[3].Partner != policyv1alpha1.FederationAgreementRelationHost ||
+		got.Status.Negotiation.History[3].Round != 4 || got.Status.Negotiation.CurrentRound != 4 ||
+		string(got.Status.Negotiation.History[1].Offer["cpu"].Raw) != "1500" {
+		t.Fatalf("unexpected host turn: %#v", got.Status.Negotiation)
 	}
 }
 
@@ -183,6 +252,46 @@ var _ = Describe("FederationAgreement Controller", func() {
 			Expect(federationagreement.Labels[policyv1alpha1.FederationAgreementIdLabel]).To(Equal(
 				"agreement-" + uuid.NewSHA1(uuid.Nil, []byte("test-federationIT")).String(),
 			))
+		})
+		It("persists initial negotiation offers in status", func() {
+			reconciler := &FederationAgreementReconciler{
+				Client:                        k8sClient,
+				Scheme:                        k8sClient.Scheme(),
+				FederationAgreementOperations: &helper.FederationAgreementReconciler{Client: k8sClient},
+			}
+			request := reconcile.Request{NamespacedName: typeNamespacedName}
+			for range 2 {
+				_, err := reconciler.Reconcile(ctx, request)
+				Expect(err).NotTo(HaveOccurred())
+			}
+			agreement := &policyv1alpha1.FederationAgreement{}
+			Expect(k8sClient.Get(ctx, typeNamespacedName, agreement)).To(Succeed())
+			agreement.Spec.Negotiation = &policyv1alpha1.NegotiationSpec{
+				Offer: policyv1alpha1.FederationAgreementOffers{"cpu": {Raw: []byte("2000")}},
+			}
+			Expect(k8sClient.Update(ctx, agreement)).To(Succeed())
+			agreement.Status.Negotiation = &policyv1alpha1.NegotiationStatus{
+				Offer: policyv1alpha1.FederationAgreementOffers{"cpu": {Raw: []byte("1500")}},
+			}
+			Expect(k8sClient.Status().Update(ctx, agreement)).To(Succeed())
+
+			_, err := reconciler.Reconcile(ctx, request)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(k8sClient.Get(ctx, typeNamespacedName, agreement)).To(Succeed())
+			history := agreement.Status.Negotiation.History
+			Expect(history).To(HaveLen(2))
+			Expect(agreement.Status.Negotiation.CurrentRound).To(Equal(int64(2)))
+			Expect(history[0].Partner).To(Equal(policyv1alpha1.FederationAgreementRelationGuest))
+			Expect(history[0].Round).To(Equal(int64(1)))
+			Expect(string(history[0].Offer["cpu"].Raw)).To(Equal("2000"))
+			Expect(history[1].Partner).To(Equal(policyv1alpha1.FederationAgreementRelationHost))
+			Expect(history[1].Round).To(Equal(int64(2)))
+			Expect(string(history[1].Offer["cpu"].Raw)).To(Equal("1500"))
+
+			_, err = reconciler.Reconcile(ctx, request)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(k8sClient.Get(ctx, typeNamespacedName, agreement)).To(Succeed())
+			Expect(agreement.Status.Negotiation.History).To(HaveLen(2))
 		})
 	})
 })

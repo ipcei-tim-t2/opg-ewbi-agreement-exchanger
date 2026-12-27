@@ -49,7 +49,7 @@ type FederationAgreementOperations interface {
 	// ReconcileGuestFederationAgreement synchronizes guest status using the selected transport.
 	ReconcileGuestFederationAgreement(context.Context, *policyv1alpha1.FederationAgreement, *policyv1alpha1.PartnerDiscovery, helper.ExternalFederationAgreementClient, bool) (ctrl.Result, error)
 	// ReconcileHostFederationAgreement synchronizes host status through REST callbacks when needed.
-	ReconcileHostFederationAgreement(context.Context, *policyv1alpha1.FederationAgreement, *policyv1alpha1.PartnerDiscovery, helper.ExternalFederationAgreementClient, bool) (ctrl.Result, error)
+	ReconcileHostFederationAgreement(context.Context, *policyv1alpha1.FederationAgreement, *policyv1alpha1.FederationAgreement, *policyv1alpha1.PartnerDiscovery, helper.ExternalFederationAgreementClient, bool, int) (ctrl.Result, error)
 }
 
 // FederationAgreementReconciler coordinates local and remote reconciliation of a FederationAgreement.
@@ -191,7 +191,7 @@ func (r *FederationAgreementReconciler) Reconcile(ctx context.Context, req ctrl.
 	if isGuest {
 		return r.ReconcileGuestFederationAgreement(ctx, &agreement, discovery, extClient, isRest)
 	}
-	return r.ReconcileHostFederationAgreement(ctx, &agreement, discovery, extClient, isRest)
+	return r.ReconcileHostFederationAgreement(ctx, &agreement, original, discovery, extClient, isRest, maxNegotiationRounds)
 }
 
 // SetupWithManager sets up the controller with the Manager.

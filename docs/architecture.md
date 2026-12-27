@@ -67,8 +67,8 @@ See the [FederationAgreement sample](../config/samples/policy_v1alpha1_federatio
 #### Negotiation configuration
 
 `spec.negotiation` is optional and contains the Guest's parameters and offer.
-The controller's maximum round count is a constant (currently 5); the negotiation
-state machine that enforces it is not implemented yet.
+The controller's maximum round count is a constant (currently 5); each individual
+offer counts as one round. The initial Guest and Host offers occupy rounds 1 and 2.
 The Host configures its parameters in `status.negotiation.parameters` on the
 Host copy through the status subresource. Rules reuse the `PolicyRule` type: each
 expression uses an `offer` map, for example `offer.cpu > 0`, and must compile to
