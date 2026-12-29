@@ -66,21 +66,32 @@ See the [FederationAgreement sample](../config/samples/policy_v1alpha1_federatio
 
 #### Negotiation configuration
 
-`spec.negotiation` is optional and contains the Guest's parameters and offer.
-The controller's maximum round count is a constant (currently 5); each individual
-offer counts as one round. The initial Guest and Host offers occupy rounds 1 and 2.
-The Host configures its parameters in `status.negotiation.parameters` on the
-Host copy through the status subresource. Rules reuse the `PolicyRule` type: each
-expression uses an `offer` map, for example `offer.cpu > 0`, and must compile to
-a boolean. `priorityOrder` lists field names from highest to lowest priority.
-Fields omitted from a partner's response are treated as accepted without explicit
-acknowledgement.
+`spec.negotiation` contains the Guest's rules and defaults to `{}` when omitted.
+The Host configures its rules in `status.negotiation.rules` on the
+Host copy through the status subresource. Rules are optional and reuse the `PolicyRule` type.
 
-The controller checks expression syntax and result type, logs validation errors,
+Each expression must be a single comparison between a field and a literal constant,
+for example `cpu >= 500`. Use separate rules for additional comparisons.
+Numeric comparisons support `==`, `<`, `<=`, `>` and `>=`; strings, booleans and
+literal arrays support equality only. Nested fields use dot notation. Numeric
+values follow CEL's finite-precision integer and floating-point semantics.
+
+When the Host has supplied at least one rule, it intersects both partners' rules
+per field and stores the most restrictive expressions in the list
+`status.negotiation.proposedOffer`. The expressions in the list are combined
+with logical AND; no individual value is chosen. Open or unbounded intervals
+are allowed. An empty interval or incompatible equalities set the negotiation
+state to `Conflict` with a reason for human resolution. A constraint specified
+by only one partner is retained. Without Host rules, no proposal is produced.
+
+Expressions are checked for syntax and the supported comparison subset before
+negotiation, but are not type-checked or evaluated at runtime.
+
+The proposal is not an approved agreement. Final approval is deferred.
+The controller checks expression syntax and the supported subset before proceeding. It logs errors,
 sets the agreement state to `FAILED`, and stops reconciliation. This check
 is not admission validation: Kubernetes can store an invalid
-expression. The negotiation state machine and runtime evaluation are not implemented
-by this configuration alone. The Kubernetes transport copies the initial Guest
-configuration to the Host; subsequent offer synchronization is not yet implemented.
+expression. The Kubernetes transport copies the initial Guest
+configuration to the Host; subsequent rule synchronization is not yet implemented.
 
 The Guest manager needs status access to mirror Host status to its local copy.

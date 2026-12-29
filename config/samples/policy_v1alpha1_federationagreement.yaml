@@ -11,50 +11,41 @@ spec:
   latestVersionId: <LATEST-POLICY-VERSION-ID> # The latestVersionId should match the latestVersionId from the associated PartnerDiscovery status.
   preAgreementContextId: <PRE-AGREEMENT-CONTEXT-ID> # The preAgreementContextId should match the preAgreementContextId from the associated PartnerDiscovery status.
   negotiation:
-    parameters:
-      priorityOrder:
-        - cpuMillis
-        - memoryMiB
-      autoApproveInBounds: true
-      rules:
-        - id: cpuRange
-          target: GUEST
-          expression: "offer.cpuMillis >= 500 && offer.cpuMillis <= 4000"
-        - id: memoryRange
-          target: GUEST
-          expression: "offer.memoryMiB >= 1024 && offer.memoryMiB <= 8192"
-    offer:
-      cpuMillis: 2000
-      memoryMiB: 4096
-      slaTier: gold
+    rules:
+      - id: cpuMin
+        target: GUEST
+        expression: "cpuMillis >= 500"
+      - id: cpuMax
+        target: GUEST
+        expression: "cpuMillis <= 4000"
+      - id: memoryMin
+        target: GUEST
+        expression: "memoryMiB >= 1024"
+      - id: memoryMax
+        target: GUEST
+        expression: "memoryMiB <= 8192"
+      - id: slaTier
+        target: GUEST
+        expression: 'slaTier == "gold"'
 status:
   state: AVAILABLE
   negotiation:
-    parameters:
-      priorityOrder:
-        - memoryMiB
-        - cpuMillis
-      autoApproveInBounds: true
-      rules:
-        - id: hostCpuRange
-          target: HOST
-          expression: "offer.cpuMillis >= 1000 && offer.cpuMillis <= 3500"
-        - id: hostMemoryRange
-          target: HOST
-          expression: "offer.memoryMiB >= 2048 && offer.memoryMiB <= 8192"
-    offer:
-      cpuMillis: 1500
-      memoryMiB: 4096
-    currentRound: 2
-    history:
-      - round: 1
-        partner: GUEST
-        offer:
-          cpuMillis: 2000
-          memoryMiB: 4096
-          slaTier: gold
-      - round: 2
-        partner: HOST
-        offer:
-          cpuMillis: 1500
-          memoryMiB: 4096
+    rules:
+      - id: hostCpuMin
+        target: HOST
+        expression: "cpuMillis >= 1000"
+      - id: hostCpuMax
+        target: HOST
+        expression: "cpuMillis <= 3500"
+      - id: hostMemoryMin
+        target: HOST
+        expression: "memoryMiB >= 2048"
+      - id: hostMemoryMax
+        target: HOST
+        expression: "memoryMiB <= 8192"
+    proposedOffer:
+      - "cpuMillis >= 1000"
+      - "cpuMillis <= 3500"
+      - "memoryMiB >= 2048"
+      - "memoryMiB <= 8192"
+      - 'slaTier == "gold"'

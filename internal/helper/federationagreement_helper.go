@@ -17,9 +17,7 @@ limitations under the License.
 package helper
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -96,17 +94,21 @@ func (r *FederationAgreementReconciler) DeleteFederationAgreement(ctx context.Co
 
 // ValidateFederationAgreement checks negotiation expressions and context uniqueness.
 func (r *FederationAgreementReconciler) ValidateFederationAgreement(ctx context.Context, agreement *policyv1alpha1.FederationAgreement) error {
-	if err := r.ValidateUniquePreAgreementContext(ctx, agreement); err != nil {
+	if err := r.validateUniquePreAgreementContext(ctx, agreement); err != nil {
 		return fmt.Errorf("validate pre-agreement context: %w", err)
 	}
-	if err := r.ValidateNegotiationExpressions(agreement); err != nil {
+	var hostRules []policyv1alpha1.PolicyRule
+	if agreement.Status.Negotiation != nil {
+		hostRules = agreement.Status.Negotiation.Rules
+	}
+	if err := r.validateNegotiationExpressions(agreement.Spec.Negotiation.Rules, hostRules); err != nil {
 		return fmt.Errorf("validate negotiation expressions: %w", err)
 	}
 	return nil
 }
 
-// ValidateUniquePreAgreementContext rejects agreements that reuse a context ID in the same namespace.
-func (r *FederationAgreementReconciler) ValidateUniquePreAgreementContext(ctx context.Context, agreement *policyv1alpha1.FederationAgreement) error {
+// validateUniquePreAgreementContext rejects agreements that reuse a context ID in the same namespace.
+func (r *FederationAgreementReconciler) validateUniquePreAgreementContext(ctx context.Context, agreement *policyv1alpha1.FederationAgreement) error {
 	var agreements policyv1alpha1.FederationAgreementList
 	if err := r.Client.List(ctx, &agreements, client.InNamespace(agreement.Namespace)); err != nil {
 		return err
@@ -123,44 +125,26 @@ func (r *FederationAgreementReconciler) ValidateUniquePreAgreementContext(ctx co
 	return nil
 }
 
-// ValidateNegotiationExpressions checks CEL expressions without evaluating them.
-func (r *FederationAgreementReconciler) ValidateNegotiationExpressions(agreement *policyv1alpha1.FederationAgreement) error {
-	if agreement.Spec.Negotiation == nil {
-		return nil
-	}
-	// Offer fields can differ between partners, so their values have dynamic CEL types.
-	env, err := cel.NewEnv(cel.Variable("offer", cel.MapType(cel.StringType, cel.DynType)))
+// validateNegotiationExpressions checks that rules use supported CEL comparisons.
+func (r *FederationAgreementReconciler) validateNegotiationExpressions(guestRules, hostRules []policyv1alpha1.PolicyRule) error {
+	parser, err := cel.NewEnv()
 	if err != nil {
 		return fmt.Errorf("create negotiation CEL environment: %w", err)
 	}
 
-	// Guest rules come from spec; Host rules may be absent from status.
-	policies := []struct {
-		name   string
-		policy *policyv1alpha1.NegotiationParameters
-	}{
-		{name: "guest", policy: &agreement.Spec.Negotiation.Parameters},
-	}
-	if agreement.Status.Negotiation != nil && agreement.Status.Negotiation.Parameters != nil {
-		policies = append(policies, struct {
-			name   string
-			policy *policyv1alpha1.NegotiationParameters
-		}{name: "host", policy: agreement.Status.Negotiation.Parameters})
-	}
-	for _, entry := range policies {
-		for _, rule := range entry.policy.Rules {
-			// Compile the CEL expression to check for syntax errors and type correctness.
-			ast, issues := env.Compile(rule.Expression)
-			if issues != nil && issues.Err() != nil {
-				return fmt.Errorf("%s rule %q: %w", entry.name, rule.ID, issues.Err())
-			}
-			// Reject expressions whose result is not statically known to be boolean.
-			if !ast.OutputType().IsExactType(cel.BoolType) {
-				return fmt.Errorf("%s rule %q must return bool, got %s", entry.name, rule.ID, ast.OutputType())
+	validateRules := func(partner string, rules []policyv1alpha1.PolicyRule) error {
+		for _, rule := range rules {
+			if _, err := parseNegotiationExpression(parser, rule.Expression); err != nil {
+				return fmt.Errorf("%s rule %q: %w", partner, rule.ID, err)
 			}
 		}
+		return nil
 	}
-	return nil
+
+	if err := validateRules("Guest", guestRules); err != nil {
+		return err
+	}
+	return validateRules("Host", hostRules)
 }
 
 // InitializeHostFederationAgreement sets the host state and resource identifier.
@@ -182,10 +166,9 @@ func (r *FederationAgreementReconciler) InitializeGuestFederationAgreement(ctx c
 	return ctrl.Result{}, nil
 }
 
-// ReconcileHostFederationAgreement records negotiation turns and synchronizes host status when needed.
-func (r *FederationAgreementReconciler) ReconcileHostFederationAgreement(ctx context.Context, agreement, original *policyv1alpha1.FederationAgreement, discovery *policyv1alpha1.PartnerDiscovery, externalClient ExternalFederationAgreementClient, isRest bool, maxRounds int) (ctrl.Result, error) {
-	// Persist the turn before sending a REST callback with the updated status.
-	if err := r.persistNegotiationHistory(ctx, agreement, original, maxRounds); err != nil {
+// ReconcileHostFederationAgreement prepares a proposal and synchronizes host status when needed.
+func (r *FederationAgreementReconciler) ReconcileHostFederationAgreement(ctx context.Context, agreement, original *policyv1alpha1.FederationAgreement, discovery *policyv1alpha1.PartnerDiscovery, externalClient ExternalFederationAgreementClient, isRest bool) (ctrl.Result, error) {
+	if err := r.updateNegotiationProposal(ctx, agreement, original); err != nil {
 		return ctrl.Result{}, err
 	}
 	if !isRest {
@@ -214,102 +197,33 @@ func (r *FederationAgreementReconciler) ReconcileGuestFederationAgreement(ctx co
 	return ctrl.Result{}, nil
 }
 
-// persistNegotiationHistory records the negotiation history for the given agreement, ensuring turns alternate between guest and host, and stops at the specified maximum number of rounds.
-func (r *FederationAgreementReconciler) persistNegotiationHistory(ctx context.Context, agreement, original *policyv1alpha1.FederationAgreement, maxRounds int) error {
+// updateNegotiationProposal saves the proposal derived from both partners' rules.
+func (r *FederationAgreementReconciler) updateNegotiationProposal(ctx context.Context, agreement, original *policyv1alpha1.FederationAgreement) error {
 	guest := agreement.Spec.Negotiation
 	host := agreement.Status.Negotiation
 
-	// -- Validate preconditions for recording negotiation history.
-
-	// Wait for Guest negotiation configuration and a non-empty Host offer.
-	if guest == nil || host == nil || len(host.Offer) == 0 {
-		return nil
-	}
-	if maxRounds < 1 {
-		return fmt.Errorf("maximum negotiation rounds must be positive")
-	}
-	history := host.History
-	if len(history) > maxRounds {
-		return fmt.Errorf("invalid negotiation history entry %d", maxRounds)
-	}
-	// Validate that the history alternates correctly between guest and host and that the round numbers are sequential.
-	for i, entry := range history {
-		partner := policyv1alpha1.FederationAgreementRelationGuest
-		if i%2 == 1 {
-			partner = policyv1alpha1.FederationAgreementRelationHost
-		}
-		if entry.Partner != partner || entry.Round != int64(i+1) {
-			return fmt.Errorf("invalid negotiation history entry %d", i)
-		}
-	}
-	if len(history) == maxRounds {
-		ctrl.Log.Info(">>> [FederationAgreement] Negotiation round limit reached", "name", agreement.Name, "namespace", agreement.Namespace, "round", host.CurrentRound)
-		return nil
-	}
-
-	// -- Record the next negotiation turn based on the current history and offers.
-
-	if len(history) < 2 {
-		// Preserve independent snapshots of the initial offers.
-		initialOffers := []struct {
-			partner policyv1alpha1.FederationAgreementRelation
-			offer   policyv1alpha1.FederationAgreementOffers
-		}{
-			{policyv1alpha1.FederationAgreementRelationGuest, guest.Offer},
-			{policyv1alpha1.FederationAgreementRelationHost, host.Offer},
-		}
-		for i := len(history); i < len(initialOffers) && i < maxRounds; i++ {
-			offer := initialOffers[i].offer.DeepCopy()
-			if offer == nil {
-				offer = make(policyv1alpha1.FederationAgreementOffers)
-			}
-			host.History = append(host.History, policyv1alpha1.NegotiationHistoryEntry{
-				Round: int64(i + 1), Partner: initialOffers[i].partner, Offer: offer,
-			})
-		}
-	} else {
-		// Preserve snapshots of the last two negotiation offers to determine the next turn.
-		last := history[len(history)-1]
-		previous := history[len(history)-2].Offer
-		var nextPartner policyv1alpha1.FederationAgreementRelation
-		var nextOffer, otherOffer policyv1alpha1.FederationAgreementOffers
-		if last.Partner == policyv1alpha1.FederationAgreementRelationGuest {
-			nextPartner = policyv1alpha1.FederationAgreementRelationHost
-			nextOffer, otherOffer = host.Offer, guest.Offer
-		} else {
-			nextPartner = policyv1alpha1.FederationAgreementRelationGuest
-			nextOffer, otherOffer = guest.Offer, host.Offer
-		}
-		otherEqual, err := equalNegotiationOffers(otherOffer, last.Offer)
+	var proposal []string
+	var reason string
+	// Only attempt to build a proposal if there are host rules available.
+	if len(host.Rules) > 0 {
+		rules, err := parseNegotiationRules(guest.Rules, host.Rules)
 		if err != nil {
 			return err
 		}
-		if !otherEqual {
-			// Concurrent or out-of-turn updates cannot be ordered from the current offers alone.
-			ctrl.Log.Info(">>> [FederationAgreement] Waiting: offer changed out of turn", "name", agreement.Name, "namespace", agreement.Namespace)
-			return nil
-		}
-		equal, err := equalNegotiationOffers(nextOffer, previous)
-		if err != nil {
-			return err
-		}
-		if equal {
-			// A repeated reconcile without a changed offer must not create another turn.
-			return nil
-		}
-		offer := nextOffer.DeepCopy()
-		if offer == nil {
-			offer = make(policyv1alpha1.FederationAgreementOffers)
-		}
-		host.History = append(host.History, policyv1alpha1.NegotiationHistoryEntry{
-			Round: int64(len(history) + 1), Partner: nextPartner, Offer: offer,
-		})
+		proposal, reason = buildNegotiationProposal(rules)
 	}
-	host.CurrentRound = int64(len(host.History))
+	host.ProposedOffer = proposal
+	host.State = ""
+	host.ConflictReason = reason
+	if reason != "" {
+		host.State = "Conflict"
+	}
 
-	// -- Patch the status with optimistic locking.
-
-	// Use optimistic locking to avoid overwriting concurrent changes to the offers.
+	// If the status has not changed compared to the original, there is nothing to patch.
+	if reflect.DeepEqual(agreement.Status, original.Status) {
+		return nil
+	}
+	// Prepare a patch to update the status with optimistic locking.
 	patch := client.MergeFromWithOptions(original, client.MergeFromWithOptimisticLock{})
 	if err := r.Client.Status().Patch(ctx, agreement, patch); err != nil {
 		// Prevent the deferred controller patch from retrying with stale status.
@@ -321,33 +235,4 @@ func (r *FederationAgreementReconciler) persistNegotiationHistory(ctx context.Co
 	original.ResourceVersion = agreement.ResourceVersion
 
 	return nil
-}
-
-// equalNegotiationOffers compares JSON values without treating object key order as a change.
-func equalNegotiationOffers(a, b policyv1alpha1.FederationAgreementOffers) (bool, error) {
-	if len(a) != len(b) {
-		return false, nil
-	}
-	for key, av := range a {
-		bv, ok := b[key]
-		if !ok {
-			return false, nil
-		}
-		var left, right any
-		for _, item := range []struct {
-			raw []byte
-			dst *any
-		}{{av.Raw, &left}, {bv.Raw, &right}} {
-			decoder := json.NewDecoder(bytes.NewReader(item.raw))
-			// Preserve numeric precision when comparing arbitrary JSON values.
-			decoder.UseNumber()
-			if err := decoder.Decode(item.dst); err != nil || !json.Valid(item.raw) {
-				return false, fmt.Errorf("invalid JSON in offer field %q", key)
-			}
-		}
-		if !reflect.DeepEqual(left, right) {
-			return false, nil
-		}
-	}
-	return true, nil
 }

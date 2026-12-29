@@ -18,13 +18,14 @@ package controller
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
 	"github.com/google/uuid"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -45,12 +46,10 @@ func TestFederationAgreementInvalidNegotiationStopsReconciliation(t *testing.T) 
 		ObjectMeta: metav1.ObjectMeta{Name: "invalid-agreement", Namespace: "default"},
 		Spec: policyv1alpha1.FederationAgreementSpec{
 			RelationType: policyv1alpha1.FederationAgreementRelationHost,
-			Negotiation: &policyv1alpha1.NegotiationSpec{
-				Parameters: policyv1alpha1.NegotiationParameters{
-					Rules: []policyv1alpha1.PolicyRule{{
-						ID: "invalid", Target: policyv1alpha1.PartnerDiscoveryRelationGuest, Expression: "1",
-					}},
-				},
+			Negotiation: policyv1alpha1.NegotiationSpec{
+				Rules: []policyv1alpha1.PolicyRule{{
+					ID: "invalid", Target: policyv1alpha1.PartnerDiscoveryRelationGuest, Expression: "cpu >= 1 && cpu <= 2",
+				}},
 			},
 		},
 	}
@@ -72,7 +71,7 @@ func TestFederationAgreementInvalidNegotiationStopsReconciliation(t *testing.T) 
 	}
 }
 
-func TestFederationAgreementRecordsAlternatingNegotiationTurns(t *testing.T) {
+func TestFederationAgreementProducesIntersectionProposal(t *testing.T) {
 	scheme := runtime.NewScheme()
 	if err := policyv1alpha1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
@@ -80,8 +79,8 @@ func TestFederationAgreementRecordsAlternatingNegotiationTurns(t *testing.T) {
 	agreement := newTestFederationAgreement("negotiation", policyv1alpha1.FederationAgreementRelationHost, "context")
 	agreement.Labels["test"] = "value"
 	agreement.Annotations = map[string]string{"test": "value"}
-	agreement.Spec.Negotiation = &policyv1alpha1.NegotiationSpec{
-		Offer: policyv1alpha1.FederationAgreementOffers{"cpu": {Raw: []byte("2000")}},
+	agreement.Spec.Negotiation = policyv1alpha1.NegotiationSpec{
+		Rules: []policyv1alpha1.PolicyRule{{ID: "guest", Expression: "cpu >= 1000"}},
 	}
 	agreement.Status.State = policyv1alpha1.FederationAgreementStateAvailable
 	agreement.Status.Negotiation = &policyv1alpha1.NegotiationStatus{}
@@ -102,41 +101,45 @@ func TestFederationAgreementRecordsAlternatingNegotiationTurns(t *testing.T) {
 		return got
 	}
 	got := reconcileOnce()
-	if len(got.Status.Negotiation.History) != 0 {
-		t.Fatal("empty host offer must not start negotiation")
+	if got.Status.Negotiation.ProposedOffer != nil {
+		t.Fatal("negotiation must wait for at least one Host rule")
 	}
-	got.Status.Negotiation.Offer = policyv1alpha1.FederationAgreementOffers{"cpu": {Raw: []byte("1500")}}
+	got.Status.Negotiation.Rules = []policyv1alpha1.PolicyRule{{ID: "host", Expression: "cpu >= 1500"}}
 	if err := c.Status().Update(ctx, got); err != nil {
 		t.Fatal(err)
 	}
 	got = reconcileOnce()
-	if len(got.Status.Negotiation.History) != 2 || got.Status.Negotiation.CurrentRound != 2 ||
-		got.Status.Negotiation.History[0].Round != 1 || got.Status.Negotiation.History[1].Round != 2 {
-		t.Fatalf("unexpected initial history: %#v", got.Status.Negotiation)
+	if got.Status.Negotiation.State != "" || !reflect.DeepEqual(got.Status.Negotiation.ProposedOffer, []string{"cpu >= 1500"}) {
+		t.Fatalf("unexpected proposal: %#v", got.Status.Negotiation)
 	}
 	version := got.ResourceVersion
 	got = reconcileOnce()
 	if got.ResourceVersion != version {
 		t.Fatal("repeated reconciliation must not write status")
 	}
-	got.Spec.Negotiation.Offer["cpu"] = apiextensionsv1.JSON{Raw: []byte("1800")}
-	if err := c.Update(ctx, got); err != nil {
-		t.Fatal(err)
-	}
-	got = reconcileOnce()
-	if len(got.Status.Negotiation.History) != 3 || got.Status.Negotiation.History[2].Partner != policyv1alpha1.FederationAgreementRelationGuest ||
-		got.Status.Negotiation.CurrentRound != 3 || string(got.Status.Negotiation.History[0].Offer["cpu"].Raw) != "2000" {
-		t.Fatalf("unexpected guest turn: %#v", got.Status.Negotiation)
-	}
-	got.Status.Negotiation.Offer["cpu"] = apiextensionsv1.JSON{Raw: []byte("1700")}
+	got.Status.Negotiation.Rules[0].Expression = "cpu <= 500"
 	if err := c.Status().Update(ctx, got); err != nil {
 		t.Fatal(err)
 	}
 	got = reconcileOnce()
-	if len(got.Status.Negotiation.History) != 4 || got.Status.Negotiation.History[3].Partner != policyv1alpha1.FederationAgreementRelationHost ||
-		got.Status.Negotiation.History[3].Round != 4 || got.Status.Negotiation.CurrentRound != 4 ||
-		string(got.Status.Negotiation.History[1].Offer["cpu"].Raw) != "1500" {
-		t.Fatalf("unexpected host turn: %#v", got.Status.Negotiation)
+	if got.Status.Negotiation.State != "Conflict" || got.Status.Negotiation.ConflictReason == "" || got.Status.Negotiation.ProposedOffer != nil {
+		t.Fatalf("expected negotiation conflict: %#v", got.Status.Negotiation)
+	}
+	got.Status.Negotiation.Rules[0].Expression = "cpu >= 1700"
+	if err := c.Status().Update(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	got = reconcileOnce()
+	if got.Status.Negotiation.State != "" || got.Status.Negotiation.ConflictReason != "" || !reflect.DeepEqual(got.Status.Negotiation.ProposedOffer, []string{"cpu >= 1700"}) {
+		t.Fatalf("unexpected proposal after resolving conflict: %#v", got.Status.Negotiation)
+	}
+	got.Status.Negotiation.Rules = nil
+	if err := c.Status().Update(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	got = reconcileOnce()
+	if got.Status.Negotiation.ProposedOffer != nil || got.Status.Negotiation.State != "" || got.Status.Negotiation.ConflictReason != "" {
+		t.Fatalf("removing Host rules must clear the proposal: %#v", got.Status.Negotiation)
 	}
 }
 
@@ -227,6 +230,27 @@ var _ = Describe("FederationAgreement Controller", func() {
 				Expect(apierrors.IsNotFound(err)).To(BeTrue(), "get PartnerDiscovery: %v", err)
 			}
 		})
+		It("defaults an omitted spec negotiation to an empty object", func() {
+			agreement := &unstructured.Unstructured{Object: map[string]any{
+				"apiVersion": policyv1alpha1.GroupVersion.String(),
+				"kind":       "FederationAgreement",
+				"metadata":   map[string]any{"name": "default-negotiation", "namespace": resourceNamespace},
+				"spec": map[string]any{
+					"relationType":          "HOST",
+					"latestVersionId":       "version-a",
+					"preAgreementContextId": "default-context",
+				},
+			}}
+			Expect(k8sClient.Create(ctx, agreement)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(k8sClient.Delete(ctx, agreement)).To(Succeed())
+			})
+			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "default-negotiation", Namespace: resourceNamespace}, agreement)).To(Succeed())
+			negotiation, found, err := unstructured.NestedMap(agreement.Object, "spec", "negotiation")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(found).To(BeTrue())
+			Expect(negotiation).To(BeEmpty())
+		})
 		It("should successfully reconcile the resource", func() {
 			By("Reconciling the created resource")
 			controllerReconciler := &FederationAgreementReconciler{
@@ -253,7 +277,7 @@ var _ = Describe("FederationAgreement Controller", func() {
 				"agreement-" + uuid.NewSHA1(uuid.Nil, []byte("test-federationIT")).String(),
 			))
 		})
-		It("persists initial negotiation offers in status", func() {
+		It("persists the negotiation proposal in status", func() {
 			reconciler := &FederationAgreementReconciler{
 				Client:                        k8sClient,
 				Scheme:                        k8sClient.Scheme(),
@@ -266,32 +290,26 @@ var _ = Describe("FederationAgreement Controller", func() {
 			}
 			agreement := &policyv1alpha1.FederationAgreement{}
 			Expect(k8sClient.Get(ctx, typeNamespacedName, agreement)).To(Succeed())
-			agreement.Spec.Negotiation = &policyv1alpha1.NegotiationSpec{
-				Offer: policyv1alpha1.FederationAgreementOffers{"cpu": {Raw: []byte("2000")}},
+			agreement.Spec.Negotiation = policyv1alpha1.NegotiationSpec{
+				Rules: []policyv1alpha1.PolicyRule{{ID: "guest", Target: policyv1alpha1.PartnerDiscoveryRelationGuest, Expression: "cpu >= 1000"}},
 			}
 			Expect(k8sClient.Update(ctx, agreement)).To(Succeed())
 			agreement.Status.Negotiation = &policyv1alpha1.NegotiationStatus{
-				Offer: policyv1alpha1.FederationAgreementOffers{"cpu": {Raw: []byte("1500")}},
+				Rules: []policyv1alpha1.PolicyRule{{ID: "host", Target: policyv1alpha1.PartnerDiscoveryRelationHost, Expression: "cpu >= 1500"}},
 			}
 			Expect(k8sClient.Status().Update(ctx, agreement)).To(Succeed())
 
 			_, err := reconciler.Reconcile(ctx, request)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(k8sClient.Get(ctx, typeNamespacedName, agreement)).To(Succeed())
-			history := agreement.Status.Negotiation.History
-			Expect(history).To(HaveLen(2))
-			Expect(agreement.Status.Negotiation.CurrentRound).To(Equal(int64(2)))
-			Expect(history[0].Partner).To(Equal(policyv1alpha1.FederationAgreementRelationGuest))
-			Expect(history[0].Round).To(Equal(int64(1)))
-			Expect(string(history[0].Offer["cpu"].Raw)).To(Equal("2000"))
-			Expect(history[1].Partner).To(Equal(policyv1alpha1.FederationAgreementRelationHost))
-			Expect(history[1].Round).To(Equal(int64(2)))
-			Expect(string(history[1].Offer["cpu"].Raw)).To(Equal("1500"))
+			Expect(agreement.Status.Negotiation.ProposedOffer).To(Equal([]string{"cpu >= 1500"}))
+			Expect(agreement.Spec.Negotiation.Rules).To(HaveLen(1))
+			Expect(agreement.Status.Negotiation.Rules).To(HaveLen(1))
 
 			_, err = reconciler.Reconcile(ctx, request)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(k8sClient.Get(ctx, typeNamespacedName, agreement)).To(Succeed())
-			Expect(agreement.Status.Negotiation.History).To(HaveLen(2))
+			Expect(agreement.Status.Negotiation.ProposedOffer).To(Equal([]string{"cpu >= 1500"}))
 		})
 	})
 })

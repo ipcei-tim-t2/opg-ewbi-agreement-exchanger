@@ -51,7 +51,7 @@ func (r *FederationAgreementReconciler) CreateFederationAgreement(ctx context.Co
 			RelationType:          ewbiv1alpha1.FederationAgreementRelationHost,
 			LatestVersionId:       agreement.Spec.LatestVersionId,
 			PreAgreementContextId: discovery.Status.PreAgreementContextId,
-			Negotiation:           agreement.Spec.Negotiation.DeepCopy(),
+			Negotiation:           *agreement.Spec.Negotiation.DeepCopy(),
 		},
 	}
 	// ApplyRemoteResource creates the copy if missing or updates its spec if it already exists.

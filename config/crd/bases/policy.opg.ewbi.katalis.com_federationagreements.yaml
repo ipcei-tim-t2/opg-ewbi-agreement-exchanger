@@ -55,75 +55,52 @@ spec:
                 minLength: 1
                 type: string
               negotiation:
-                description: Negotiation contains the Guest's negotiation configuration
-                  and offer.
+                description: Negotiation contains the Guest's negotiation rules.
                 properties:
-                  offer:
-                    additionalProperties:
-                      x-kubernetes-preserve-unknown-fields: true
-                    type: object
-                    x-kubernetes-preserve-unknown-fields: true
-                  parameters:
-                    description: |-
-                      NegotiationParameters describes one partner's hard constraints and priorities.
-                      The condition must be satisfied for the offer to be considered valid.
-                    properties:
-                      autoApproveInBounds:
-                        description: AutoApproveInBounds allows automatic approval
-                          away from envelope boundaries.
-                        type: boolean
-                      priorityOrder:
-                        description: PriorityOrder lists offer fields from highest
-                          to lowest priority.
-                        items:
+                  rules:
+                    description: Rules are the Guest's hard CEL constraints over the
+                      offer.
+                    items:
+                      description: PolicyRule describes a policy rule whose condition
+                        is expressed in CEL.
+                      properties:
+                        description:
+                          description: Description explains the policy rule.
                           type: string
-                        type: array
-                      rules:
-                        description: Rules are hard CEL constraints over the offer.
-                        items:
-                          description: PolicyRule describes a policy rule whose condition
-                            is expressed in CEL.
-                          properties:
-                            description:
-                              description: Description explains the policy rule.
-                              type: string
-                            expression:
-                              description: Expression is the CEL boolean expression
-                                that describes this rule's condition.
-                              minLength: 1
-                              type: string
-                            id:
-                              description: ID is the policy rule identifier.
-                              pattern: ^[A-Za-z0-9]+$
-                              type: string
-                            onViolation:
-                              default: SUSPEND
-                              description: |-
-                                OnViolation specifies the action to take when a policy violation occurs:
-                                ABORT (terminate the operation), WARN (log a warning), SUSPEND (pause the operation), QUOTA (limit on a quota).
-                              enum:
-                              - ABORT
-                              - WARN
-                              - SUSPEND
-                              - QUOTA
-                              type: string
-                            target:
-                              description: Target identifies the federation party
-                                responsible for satisfying the rule's conditions.
-                              enum:
-                              - HOST
-                              - GUEST
-                              type: string
-                          required:
-                          - expression
-                          - id
-                          - target
-                          type: object
-                        maxItems: 100
-                        type: array
-                    type: object
-                required:
-                - parameters
+                        expression:
+                          description: Expression is the CEL boolean expression that
+                            describes this rule's condition.
+                          minLength: 1
+                          type: string
+                        id:
+                          description: ID is the policy rule identifier.
+                          pattern: ^[A-Za-z0-9]+$
+                          type: string
+                        onViolation:
+                          default: SUSPEND
+                          description: |-
+                            OnViolation specifies the action to take when a policy violation occurs:
+                            ABORT (terminate the operation), WARN (log a warning), SUSPEND (pause the operation), QUOTA (limit on a quota).
+                          enum:
+                          - ABORT
+                          - WARN
+                          - SUSPEND
+                          - QUOTA
+                          type: string
+                        target:
+                          description: Target identifies the federation party responsible
+                            for satisfying the rule's conditions.
+                          enum:
+                          - HOST
+                          - GUEST
+                          type: string
+                      required:
+                      - expression
+                      - id
+                      - target
+                      type: object
+                    maxItems: 100
+                    type: array
                 type: object
               preAgreementContextId:
                 description: PreAgreementContextId identifies the PartnerDiscovery
@@ -150,97 +127,56 @@ spec:
                 properties:
                   conflictReason:
                     type: string
-                  currentRound:
-                    format: int64
-                    type: integer
-                  history:
-                    description: History records offers in negotiation order.
+                  proposedOffer:
+                    description: ProposedOffer contains CEL expressions describing
+                      the intersection of the partners' rules.
                     items:
-                      description: NegotiationHistoryEntry records one partner's offer.
-                      properties:
-                        offer:
-                          additionalProperties:
-                            x-kubernetes-preserve-unknown-fields: true
-                          type: object
-                          x-kubernetes-preserve-unknown-fields: true
-                        partner:
-                          enum:
-                          - GUEST
-                          - HOST
-                          type: string
-                        round:
-                          format: int64
-                          minimum: 1
-                          type: integer
-                      required:
-                      - offer
-                      - partner
-                      - round
-                      type: object
+                      type: string
                     type: array
-                  offer:
-                    additionalProperties:
-                      x-kubernetes-preserve-unknown-fields: true
-                    type: object
-                    x-kubernetes-preserve-unknown-fields: true
-                  parameters:
-                    description: Parameters are configured by the Host through the
-                      status subresource.
-                    properties:
-                      autoApproveInBounds:
-                        description: AutoApproveInBounds allows automatic approval
-                          away from envelope boundaries.
-                        type: boolean
-                      priorityOrder:
-                        description: PriorityOrder lists offer fields from highest
-                          to lowest priority.
-                        items:
+                  rules:
+                    description: Rules are the Host's hard CEL constraints over the
+                      offer.
+                    items:
+                      description: PolicyRule describes a policy rule whose condition
+                        is expressed in CEL.
+                      properties:
+                        description:
+                          description: Description explains the policy rule.
                           type: string
-                        type: array
-                      rules:
-                        description: Rules are hard CEL constraints over the offer.
-                        items:
-                          description: PolicyRule describes a policy rule whose condition
-                            is expressed in CEL.
-                          properties:
-                            description:
-                              description: Description explains the policy rule.
-                              type: string
-                            expression:
-                              description: Expression is the CEL boolean expression
-                                that describes this rule's condition.
-                              minLength: 1
-                              type: string
-                            id:
-                              description: ID is the policy rule identifier.
-                              pattern: ^[A-Za-z0-9]+$
-                              type: string
-                            onViolation:
-                              default: SUSPEND
-                              description: |-
-                                OnViolation specifies the action to take when a policy violation occurs:
-                                ABORT (terminate the operation), WARN (log a warning), SUSPEND (pause the operation), QUOTA (limit on a quota).
-                              enum:
-                              - ABORT
-                              - WARN
-                              - SUSPEND
-                              - QUOTA
-                              type: string
-                            target:
-                              description: Target identifies the federation party
-                                responsible for satisfying the rule's conditions.
-                              enum:
-                              - HOST
-                              - GUEST
-                              type: string
-                          required:
-                          - expression
-                          - id
-                          - target
-                          type: object
-                        maxItems: 100
-                        type: array
-                    type: object
+                        expression:
+                          description: Expression is the CEL boolean expression that
+                            describes this rule's condition.
+                          minLength: 1
+                          type: string
+                        id:
+                          description: ID is the policy rule identifier.
+                          pattern: ^[A-Za-z0-9]+$
+                          type: string
+                        onViolation:
+                          default: SUSPEND
+                          description: |-
+                            OnViolation specifies the action to take when a policy violation occurs:
+                            ABORT (terminate the operation), WARN (log a warning), SUSPEND (pause the operation), QUOTA (limit on a quota).
+                          enum:
+                          - ABORT
+                          - WARN
+                          - SUSPEND
+                          - QUOTA
+                          type: string
+                        target:
+                          description: Target identifies the federation party responsible
+                            for satisfying the rule's conditions.
+                          enum:
+                          - HOST
+                          - GUEST
+                          type: string
+                      required:
+                      - expression
+                      - id
+                      - target
+                      type: object
+                    maxItems: 100
+                    type: array
                   state:
                     type: string
                 type: object

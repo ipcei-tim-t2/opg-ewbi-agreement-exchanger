@@ -20,12 +20,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
-	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 )
 
 type FederationAgreementRelation string
 type FederationAgreementState string
-type FederationAgreementOffers map[string]apiextensionsv1.JSON
 
 const (
 	// finalizers
@@ -62,35 +60,18 @@ type FederationAgreementSpec struct {
 	// +kubebuilder:validation:MinLength=1
 	PreAgreementContextId string `json:"preAgreementContextId"`
 
-	// Negotiation contains the Guest's negotiation configuration and offer.
+	// Negotiation contains the Guest's negotiation rules.
+	// +kubebuilder:default={}
 	// +optional
-	Negotiation *NegotiationSpec `json:"negotiation,omitempty"`
+	Negotiation NegotiationSpec `json:"negotiation,omitempty"`
 }
 
 // NegotiationSpec is owned by the Guest.
 type NegotiationSpec struct {
-	Parameters NegotiationParameters `json:"parameters"`
-
-	// +kubebuilder:pruning:PreserveUnknownFields
-	// +optional
-	Offer FederationAgreementOffers `json:"offer,omitempty"`
-}
-
-// NegotiationParameters describes one partner's hard constraints and priorities.
-// The condition must be satisfied for the offer to be considered valid.
-type NegotiationParameters struct {
-	// PriorityOrder lists offer fields from highest to lowest priority.
-	// +optional
-	PriorityOrder []string `json:"priorityOrder,omitempty"`
-
-	// Rules are hard CEL constraints over the offer.
+	// Rules are the Guest's hard CEL constraints over the offer.
 	// +kubebuilder:validation:MaxItems=100
 	// +optional
 	Rules []PolicyRule `json:"rules,omitempty"`
-
-	// AutoApproveInBounds allows automatic approval away from envelope boundaries.
-	// +optional
-	AutoApproveInBounds *bool `json:"autoApproveInBounds,omitempty"`
 }
 
 // FederationAgreementStatus defines the observed state of FederationAgreement.
@@ -106,38 +87,20 @@ type FederationAgreementStatus struct {
 
 // NegotiationStatus is owned by the Host and mirrored to the Guest.
 type NegotiationStatus struct {
-	// Parameters are configured by the Host through the status subresource.
+	// Rules are the Host's hard CEL constraints over the offer.
+	// +kubebuilder:validation:MaxItems=100
 	// +optional
-	Parameters *NegotiationParameters `json:"parameters,omitempty"`
+	Rules []PolicyRule `json:"rules,omitempty"`
 
-	// +kubebuilder:pruning:PreserveUnknownFields
+	// ProposedOffer contains CEL expressions describing the intersection of the partners' rules.
 	// +optional
-	Offer FederationAgreementOffers `json:"offer,omitempty"`
+	ProposedOffer []string `json:"proposedOffer,omitempty"`
 
 	// +optional
 	State string `json:"state,omitempty"`
 
 	// +optional
-	CurrentRound int64 `json:"currentRound,omitempty"`
-
-	// History records offers in negotiation order.
-	// +optional
-	History []NegotiationHistoryEntry `json:"history,omitempty"`
-
-	// +optional
 	ConflictReason string `json:"conflictReason,omitempty"`
-}
-
-// NegotiationHistoryEntry records one partner's offer.
-type NegotiationHistoryEntry struct {
-	// +kubebuilder:validation:Minimum=1
-	Round int64 `json:"round"`
-
-	// +kubebuilder:validation:Enum=GUEST;HOST
-	Partner FederationAgreementRelation `json:"partner"`
-
-	// +kubebuilder:pruning:PreserveUnknownFields
-	Offer FederationAgreementOffers `json:"offer"`
 }
 
 // +kubebuilder:object:root=true
