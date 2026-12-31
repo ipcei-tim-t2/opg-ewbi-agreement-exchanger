@@ -30,6 +30,7 @@ spec:
 status:
   state: AVAILABLE
   negotiation:
+    state: OK
     rules:
       - id: hostCpuMin
         target: HOST

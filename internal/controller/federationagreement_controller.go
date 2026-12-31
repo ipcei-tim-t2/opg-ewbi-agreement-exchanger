@@ -34,8 +34,8 @@ import (
 )
 
 type FederationAgreementOperations interface {
-	// ValidateFederationAgreement checks negotiation expressions and context uniqueness.
-	ValidateFederationAgreement(context.Context, *policyv1alpha1.FederationAgreement) error
+	// ValidateUniquePreAgreementContext checks context uniqueness.
+	ValidateUniquePreAgreementContext(context.Context, *policyv1alpha1.FederationAgreement) error
 	// GetExternalClient selects the configured transport client.
 	GetExternalClient(bool) helper.ExternalFederationAgreementClient
 	// DeleteFederationAgreement deletes the remote guest copy when needed and removes the local finalizer.
@@ -144,7 +144,7 @@ func (r *FederationAgreementReconciler) Reconcile(ctx context.Context, req ctrl.
 	}
 
 	// Validate the resource before adding a finalizer or creating remote resources.
-	if err := r.ValidateFederationAgreement(ctx, &agreement); err != nil {
+	if err := r.ValidateUniquePreAgreementContext(ctx, &agreement); err != nil {
 		agreement.Status.State = policyv1alpha1.FederationAgreementStateFailed
 		log.Error(err, ">>> [FederationAgreement] Validation failed", "name", agreement.Name, "namespace", agreement.Namespace)
 		return ctrl.Result{}, err

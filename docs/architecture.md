@@ -70,28 +70,62 @@ See the [FederationAgreement sample](../config/samples/policy_v1alpha1_federatio
 The Host configures its rules in `status.negotiation.rules` on the
 Host copy through the status subresource. Rules are optional and reuse the `PolicyRule` type.
 
-Each expression must be a single comparison between a field and a literal constant,
-for example `cpu >= 500`. Use separate rules for additional comparisons.
-Numeric comparisons support `==`, `<`, `<=`, `>` and `>=`; strings, booleans and
-literal arrays support equality only. Nested fields use dot notation. Numeric
-values follow CEL's finite-precision integer and floating-point semantics.
+Expressions support comparisons between a field path and a literal, combined
+with `&&`. Numeric fields support `==`, `!=`, `<`, `<=`, `>` and `>=`; strings
+and booleans support equality and inequality. Nested fields use dot notation.
+Presence checks (`has(field)` and `!has(field)`) and membership checks
+(`literal in field` and `!(literal in field)`) are also supported. `||`,
+arbitrary functions, methods, comprehensions, and the `oldObject` variable
+(including its fields) are rejected. Values are not interpreted as Kubernetes
+quantities.
 
-When the Host has supplied at least one rule, it intersects both partners' rules
-per field and stores the most restrictive expressions in the list
+When the Host has supplied at least one rule, the Host intersects its rules
+with the Guest's and stores the most restrictive expressions in
 `status.negotiation.proposedOffer`. The expressions in the list are combined
-with logical AND; no individual value is chosen. Open or unbounded intervals
-are allowed. An empty interval or incompatible equalities set the negotiation
-state to `Conflict` with a reason for human resolution. A constraint specified
-by only one partner is retained. Without Host rules, no proposal is produced.
+with logical AND; no individual value is chosen. A constraint specified by
+only one partner is retained. A contradiction between the partners' rules
+sets the negotiation state to `CONFLICT`; contradictory rules within one
+partner's own ruleset set it to `ERROR`. Without Host rules, the negotiation
+is `PENDING` and no proposal is produced. Removing Host rules returns it to
+`PENDING`.
 
-Expressions are checked for syntax and the supported comparison subset before
-negotiation, but are not type-checked or evaluated at runtime.
+When the Host has rules, both partners' expressions are checked for syntax,
+types and the supported subset as part of proposal construction. Identifiers
+are dynamically typed, so type checking is partial; expressions are not
+evaluated at runtime.
+
+#### Negotiation implementation flow
+
+The [`negotiation`](../internal/negotiation) package builds a proposal in the
+following steps:
+
+```text
+builder → parser → atom
+        → resolver → atom
+                   → numbers
+
+parser → numbers
+```
+
+1. [`builder.go`](../internal/negotiation/builder.go) passes the Guest and Host
+   expressions separately to `parseConstraints`.
+2. [`parser.go`](../internal/negotiation/parser.go) parses and type-checks CEL,
+   then extracts supported constraints as `Atom` values defined in
+   [`atom.go`](../internal/negotiation/atom.go). It uses
+   [`numbers.go`](../internal/negotiation/numbers.go) to recognize supported
+   numeric literals.
+3. The builder calls `intersectConstraintSet` in
+   [`resolver.go`](../internal/negotiation/resolver.go) to check and simplify
+   each partner's constraints, then intersects the two sets. The resolver also
+   uses `numbers.go` to compare numeric values as exact rationals.
+4. The builder returns the remaining expressions as a proposed offer, or
+   reports a conflict or error without an offer.
 
 The proposal is not an approved agreement. Final approval is deferred.
-The controller checks expression syntax and the supported subset before proceeding. It logs errors,
-sets the agreement state to `FAILED`, and stops reconciliation. This check
-is not admission validation: Kubernetes can store an invalid
-expression. The Kubernetes transport copies the initial Guest
+Invalid expressions cause an error during Host negotiation and set the
+agreement state to `FAILED`. Expressions are not checked on the Guest or before
+Host rules exist; this is not admission validation, so Kubernetes can store an
+invalid expression. The Kubernetes transport copies the initial Guest
 configuration to the Host; subsequent rule synchronization is not yet implemented.
 
 The Guest manager needs status access to mirror Host status to its local copy.

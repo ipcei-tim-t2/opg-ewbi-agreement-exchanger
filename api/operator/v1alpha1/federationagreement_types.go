@@ -24,6 +24,7 @@ import (
 
 type FederationAgreementRelation string
 type FederationAgreementState string
+type NegotiationState string
 
 const (
 	// finalizers
@@ -42,6 +43,12 @@ const (
 	FederationAgreementStateAvailable        FederationAgreementState = "AVAILABLE"
 	FederationAgreementStateLocked           FederationAgreementState = "LOCKED"
 	FederationAgreementStateNotAvailable     FederationAgreementState = "NOT_AVAILABLE"
+
+	// negotiation states
+	NegotiationStatePending  NegotiationState = "PENDING"
+	NegotiationStateOK       NegotiationState = "OK"
+	NegotiationStateConflict NegotiationState = "CONFLICT"
+	NegotiationStateError    NegotiationState = "ERROR"
 )
 
 // FederationAgreementSpec defines the desired state of FederationAgreement
@@ -96,8 +103,10 @@ type NegotiationStatus struct {
 	// +optional
 	ProposedOffer []string `json:"proposedOffer,omitempty"`
 
+	// State is pending until Host rules are available, then reflects the negotiation result.
+	// +kubebuilder:validation:Enum=PENDING;OK;CONFLICT;ERROR
 	// +optional
-	State string `json:"state,omitempty"`
+	State NegotiationState `json:"state,omitempty"`
 
 	// +optional
 	ConflictReason string `json:"conflictReason,omitempty"`

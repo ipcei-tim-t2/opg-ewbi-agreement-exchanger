@@ -22,8 +22,8 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/google/cel-go/cel"
 	policyv1alpha1 "github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/api/operator/v1alpha1"
+	"github.com/neonephos-katalis/opg-ewbi-agreement-exchanger/internal/negotiation"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -92,23 +92,8 @@ func (r *FederationAgreementReconciler) DeleteFederationAgreement(ctx context.Co
 	return ctrl.Result{}, nil
 }
 
-// ValidateFederationAgreement checks negotiation expressions and context uniqueness.
-func (r *FederationAgreementReconciler) ValidateFederationAgreement(ctx context.Context, agreement *policyv1alpha1.FederationAgreement) error {
-	if err := r.validateUniquePreAgreementContext(ctx, agreement); err != nil {
-		return fmt.Errorf("validate pre-agreement context: %w", err)
-	}
-	var hostRules []policyv1alpha1.PolicyRule
-	if agreement.Status.Negotiation != nil {
-		hostRules = agreement.Status.Negotiation.Rules
-	}
-	if err := r.validateNegotiationExpressions(agreement.Spec.Negotiation.Rules, hostRules); err != nil {
-		return fmt.Errorf("validate negotiation expressions: %w", err)
-	}
-	return nil
-}
-
-// validateUniquePreAgreementContext rejects agreements that reuse a context ID in the same namespace.
-func (r *FederationAgreementReconciler) validateUniquePreAgreementContext(ctx context.Context, agreement *policyv1alpha1.FederationAgreement) error {
+// ValidateUniquePreAgreementContext rejects agreements that reuse a context ID in the same namespace.
+func (r *FederationAgreementReconciler) ValidateUniquePreAgreementContext(ctx context.Context, agreement *policyv1alpha1.FederationAgreement) error {
 	var agreements policyv1alpha1.FederationAgreementList
 	if err := r.Client.List(ctx, &agreements, client.InNamespace(agreement.Namespace)); err != nil {
 		return err
@@ -125,31 +110,15 @@ func (r *FederationAgreementReconciler) validateUniquePreAgreementContext(ctx co
 	return nil
 }
 
-// validateNegotiationExpressions checks that rules use supported CEL comparisons.
-func (r *FederationAgreementReconciler) validateNegotiationExpressions(guestRules, hostRules []policyv1alpha1.PolicyRule) error {
-	parser, err := cel.NewEnv()
-	if err != nil {
-		return fmt.Errorf("create negotiation CEL environment: %w", err)
-	}
-
-	validateRules := func(partner string, rules []policyv1alpha1.PolicyRule) error {
-		for _, rule := range rules {
-			if _, err := parseNegotiationExpression(parser, rule.Expression); err != nil {
-				return fmt.Errorf("%s rule %q: %w", partner, rule.ID, err)
-			}
-		}
-		return nil
-	}
-
-	if err := validateRules("Guest", guestRules); err != nil {
-		return err
-	}
-	return validateRules("Host", hostRules)
-}
-
 // InitializeHostFederationAgreement sets the host state and resource identifier.
 func (r *FederationAgreementReconciler) InitializeHostFederationAgreement(agreement *policyv1alpha1.FederationAgreement, discovery *policyv1alpha1.PartnerDiscovery) (ctrl.Result, error) {
 	agreement.Status.State = policyv1alpha1.FederationAgreementStateAvailable
+	if agreement.Status.Negotiation == nil {
+		agreement.Status.Negotiation = &policyv1alpha1.NegotiationStatus{}
+	}
+	if agreement.Status.Negotiation.State == "" {
+		agreement.Status.Negotiation.State = policyv1alpha1.NegotiationStatePending
+	}
 	ctrl.Log.Info(">>> [FederationAgreement] Initialized host state to AVAILABLE.", "name", agreement.Name, "namespace", agreement.Namespace)
 	return ctrl.Result{}, nil
 }
@@ -201,24 +170,52 @@ func (r *FederationAgreementReconciler) ReconcileGuestFederationAgreement(ctx co
 func (r *FederationAgreementReconciler) updateNegotiationProposal(ctx context.Context, agreement, original *policyv1alpha1.FederationAgreement) error {
 	guest := agreement.Spec.Negotiation
 	host := agreement.Status.Negotiation
+	if host == nil {
+		host = &policyv1alpha1.NegotiationStatus{}
+		agreement.Status.Negotiation = host
+	}
 
 	var proposal []string
 	var reason string
-	// Only attempt to build a proposal if there are host rules available.
+	state := policyv1alpha1.NegotiationStatePending
+	// Only attempt to intersect rules if the host has any.
 	if len(host.Rules) > 0 {
-		rules, err := parseNegotiationRules(guest.Rules, host.Rules)
-		if err != nil {
-			return err
+		guestExpressions := make([]string, 0, len(guest.Rules))
+		hostExpressions := make([]string, 0, len(host.Rules))
+		for _, rule := range guest.Rules {
+			guestExpressions = append(guestExpressions, rule.Expression)
 		}
-		proposal, reason = buildNegotiationProposal(rules)
-	}
-	host.ProposedOffer = proposal
-	host.State = ""
-	host.ConflictReason = reason
-	if reason != "" {
-		host.State = "Conflict"
+		for _, rule := range host.Rules {
+			hostExpressions = append(hostExpressions, rule.Expression)
+		}
+		result := negotiation.BuildNegotiationProposal(guestExpressions, hostExpressions)
+		switch result.Status {
+		case policyv1alpha1.NegotiationStateOK:
+			state = policyv1alpha1.NegotiationStateOK
+			proposal = result.ProposedOffer
+		case policyv1alpha1.NegotiationStateConflict:
+			if len(result.Conflicts) == 0 {
+				return fmt.Errorf("negotiation conflict without a reason")
+			}
+			reason = result.Conflicts[0].Description
+			state = policyv1alpha1.NegotiationStateConflict
+		case policyv1alpha1.NegotiationStateError:
+			host.ProposedOffer = nil
+			host.State = policyv1alpha1.NegotiationStateError
+			host.ConflictReason = ""
+			if len(result.Conflicts) == 0 {
+				return fmt.Errorf("negotiation failed without a reason")
+			}
+			return fmt.Errorf("negotiation unmergeable: %s", result.Conflicts[0].Description)
+		default:
+			return fmt.Errorf("unknown negotiation result %q", result.Status)
+		}
 	}
 
+	// Update the host's fields based on the negotiation result.
+	host.ProposedOffer = proposal
+	host.State = state
+	host.ConflictReason = reason
 	// If the status has not changed compared to the original, there is nothing to patch.
 	if reflect.DeepEqual(agreement.Status, original.Status) {
 		return nil

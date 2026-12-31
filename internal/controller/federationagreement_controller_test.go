@@ -42,30 +42,45 @@ func TestFederationAgreementInvalidNegotiationStopsReconciliation(t *testing.T) 
 	if err := policyv1alpha1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
-	agreement := &policyv1alpha1.FederationAgreement{
-		ObjectMeta: metav1.ObjectMeta{Name: "invalid-agreement", Namespace: "default"},
-		Spec: policyv1alpha1.FederationAgreementSpec{
-			RelationType: policyv1alpha1.FederationAgreementRelationHost,
-			Negotiation: policyv1alpha1.NegotiationSpec{
-				Rules: []policyv1alpha1.PolicyRule{{
-					ID: "invalid", Target: policyv1alpha1.PartnerDiscoveryRelationGuest, Expression: "cpu >= 1 && cpu <= 2",
-				}},
-			},
-		},
+	agreement := newTestFederationAgreement("invalid-agreement", policyv1alpha1.FederationAgreementRelationHost, "context")
+	agreement.Spec.Negotiation.Rules = []policyv1alpha1.PolicyRule{{
+		ID: "invalid", Expression: "cpu.startsWith('1')",
+	}}
+	agreement.Status.State = policyv1alpha1.FederationAgreementStateAvailable
+	agreement.Status.Negotiation = &policyv1alpha1.NegotiationStatus{
+		ProposedOffer: []string{"cpu >= 1"},
 	}
+	discovery := newTestParentDiscovery(policyv1alpha1.PartnerDiscoveryRelationHost, policyv1alpha1.PartnerDiscoveryTechnologyK8s, "context")
 	k8sClient := fake.NewClientBuilder().WithScheme(scheme).
-		WithStatusSubresource(agreement).WithObjects(agreement).Build()
+		WithStatusSubresource(agreement).WithObjects(agreement, discovery).Build()
 	reconciler := &FederationAgreementReconciler{Client: k8sClient, Scheme: scheme, FederationAgreementOperations: &helper.FederationAgreementReconciler{Client: k8sClient}}
 	key := types.NamespacedName{Name: agreement.Name, Namespace: agreement.Namespace}
+	ctx := context.Background()
+	if _, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key}); err != nil {
+		t.Fatalf("Guest rule must not be validated before Host rules exist: %v", err)
+	}
+	got := &policyv1alpha1.FederationAgreement{}
+	if err := k8sClient.Get(ctx, key, got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Status.Negotiation.ProposedOffer != nil || got.Status.Negotiation.State != policyv1alpha1.NegotiationStatePending {
+		t.Fatal("proposal must be cleared without Host rules")
+	}
+	got.Status.Negotiation.Rules = []policyv1alpha1.PolicyRule{{ID: "host", Expression: "cpu >= 1"}}
+	if err := k8sClient.Status().Update(ctx, got); err != nil {
+		t.Fatal(err)
+	}
 	for i := 0; i < 2; i++ {
-		if _, err := reconciler.Reconcile(context.Background(), reconcile.Request{NamespacedName: key}); err == nil {
+		if _, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key}); err == nil {
 			t.Fatal("expected invalid negotiation error")
 		}
 		got := &policyv1alpha1.FederationAgreement{}
-		if err := k8sClient.Get(context.Background(), key, got); err != nil {
+		if err := k8sClient.Get(ctx, key, got); err != nil {
 			t.Fatal(err)
 		}
-		if len(got.Finalizers) != 0 || got.Status.State != policyv1alpha1.FederationAgreementStateFailed {
+		if got.Status.State != policyv1alpha1.FederationAgreementStateFailed ||
+			got.Status.Negotiation.State != policyv1alpha1.NegotiationStateError ||
+			got.Status.Negotiation.ProposedOffer != nil {
 			t.Fatalf("invalid negotiation must not proceed: %#v", got)
 		}
 	}
@@ -101,7 +116,7 @@ func TestFederationAgreementProducesIntersectionProposal(t *testing.T) {
 		return got
 	}
 	got := reconcileOnce()
-	if got.Status.Negotiation.ProposedOffer != nil {
+	if got.Status.Negotiation.ProposedOffer != nil || got.Status.Negotiation.State != policyv1alpha1.NegotiationStatePending {
 		t.Fatal("negotiation must wait for at least one Host rule")
 	}
 	got.Status.Negotiation.Rules = []policyv1alpha1.PolicyRule{{ID: "host", Expression: "cpu >= 1500"}}
@@ -109,7 +124,7 @@ func TestFederationAgreementProducesIntersectionProposal(t *testing.T) {
 		t.Fatal(err)
 	}
 	got = reconcileOnce()
-	if got.Status.Negotiation.State != "" || !reflect.DeepEqual(got.Status.Negotiation.ProposedOffer, []string{"cpu >= 1500"}) {
+	if got.Status.Negotiation.State != policyv1alpha1.NegotiationStateOK || !reflect.DeepEqual(got.Status.Negotiation.ProposedOffer, []string{"cpu >= 1500"}) {
 		t.Fatalf("unexpected proposal: %#v", got.Status.Negotiation)
 	}
 	version := got.ResourceVersion
@@ -122,7 +137,7 @@ func TestFederationAgreementProducesIntersectionProposal(t *testing.T) {
 		t.Fatal(err)
 	}
 	got = reconcileOnce()
-	if got.Status.Negotiation.State != "Conflict" || got.Status.Negotiation.ConflictReason == "" || got.Status.Negotiation.ProposedOffer != nil {
+	if got.Status.Negotiation.State != policyv1alpha1.NegotiationStateConflict || got.Status.Negotiation.ConflictReason == "" || got.Status.Negotiation.ProposedOffer != nil {
 		t.Fatalf("expected negotiation conflict: %#v", got.Status.Negotiation)
 	}
 	got.Status.Negotiation.Rules[0].Expression = "cpu >= 1700"
@@ -130,7 +145,7 @@ func TestFederationAgreementProducesIntersectionProposal(t *testing.T) {
 		t.Fatal(err)
 	}
 	got = reconcileOnce()
-	if got.Status.Negotiation.State != "" || got.Status.Negotiation.ConflictReason != "" || !reflect.DeepEqual(got.Status.Negotiation.ProposedOffer, []string{"cpu >= 1700"}) {
+	if got.Status.Negotiation.State != policyv1alpha1.NegotiationStateOK || got.Status.Negotiation.ConflictReason != "" || !reflect.DeepEqual(got.Status.Negotiation.ProposedOffer, []string{"cpu >= 1700"}) {
 		t.Fatalf("unexpected proposal after resolving conflict: %#v", got.Status.Negotiation)
 	}
 	got.Status.Negotiation.Rules = nil
@@ -138,7 +153,7 @@ func TestFederationAgreementProducesIntersectionProposal(t *testing.T) {
 		t.Fatal(err)
 	}
 	got = reconcileOnce()
-	if got.Status.Negotiation.ProposedOffer != nil || got.Status.Negotiation.State != "" || got.Status.Negotiation.ConflictReason != "" {
+	if got.Status.Negotiation.ProposedOffer != nil || got.Status.Negotiation.State != policyv1alpha1.NegotiationStatePending || got.Status.Negotiation.ConflictReason != "" {
 		t.Fatalf("removing Host rules must clear the proposal: %#v", got.Status.Negotiation)
 	}
 }

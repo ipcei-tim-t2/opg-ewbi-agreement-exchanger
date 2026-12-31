@@ -31,102 +31,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-func TestBuildNegotiationProposal(t *testing.T) {
-	guest := []policyv1alpha1.PolicyRule{
-		{ID: "cpuMin", Expression: `500 <= cpu`},
-		{ID: "cpuMax", Expression: `cpu <= 4000`},
-		{ID: "network", Expression: `network.bandwidth >= 1.5`},
-		{ID: "tier", Expression: `tier == "gold"`},
-		{ID: "zones", Expression: `zones == ["a", "b"]`},
-	}
-	host := []policyv1alpha1.PolicyRule{
-		{ID: "cpuMin", Expression: `cpu >= 1000`},
-		{ID: "cpuMax", Expression: `cpu <= 3500`},
-		{ID: "network", Expression: `network.bandwidth <= 5`},
-		{ID: "tier", Expression: `tier == "gold"`},
-	}
-	rules, err := parseNegotiationRules(guest, host)
-	if err != nil {
-		t.Fatal(err)
-	}
-	proposal, reason := buildNegotiationProposal(rules)
-	want := []string{`cpu >= 1000`, `cpu <= 3500`, `network.bandwidth >= 1.5`, `network.bandwidth <= 5`, `tier == "gold"`, `zones == ["a", "b"]`}
-	if reason != "" || !reflect.DeepEqual(proposal, want) {
-		t.Fatalf("proposal=%v reason=%q, want %v", proposal, reason, want)
-	}
-}
-
-func TestBuildNegotiationProposalOpenAndUnbounded(t *testing.T) {
-	tests := []struct {
-		name, guest, host string
-		want              []string
-	}{
-		{"open minimum", `cpu > 0`, `cpu <= 4`, []string{`cpu > 0`, `cpu <= 4`}},
-		{"unbounded minimum", `cpu <= 5`, `cpu <= 4`, []string{`cpu <= 4`}},
-		{"equality simplifies bounds", `cpu >= 5`, `cpu == 5`, []string{`cpu == 5`}},
-		{"strict bound wins", `cpu >= 5`, `cpu > 5`, []string{`cpu > 5`}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			rules, err := parseNegotiationRules(
-				[]policyv1alpha1.PolicyRule{{ID: "guest", Expression: tt.guest}},
-				[]policyv1alpha1.PolicyRule{{ID: "host", Expression: tt.host}},
-			)
-			if err != nil {
-				t.Fatal(err)
-			}
-			proposal, reason := buildNegotiationProposal(rules)
-			if reason != "" || !reflect.DeepEqual(proposal, tt.want) {
-				t.Fatalf("proposal=%v reason=%q, want %v", proposal, reason, tt.want)
-			}
-		})
-	}
-}
-
-func TestBuildNegotiationProposalEqualityReplacesBothBounds(t *testing.T) {
-	rules, err := parseNegotiationRules(
-		[]policyv1alpha1.PolicyRule{
-			{ID: "min", Expression: `cpu >= 2`},
-			{ID: "max", Expression: `cpu <= 5`},
-		},
-		[]policyv1alpha1.PolicyRule{{ID: "equal", Expression: `cpu == 3`}},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	proposal, reason := buildNegotiationProposal(rules)
-	if reason != "" || !reflect.DeepEqual(proposal, []string{`cpu == 3`}) {
-		t.Fatalf("proposal=%v reason=%q", proposal, reason)
-	}
-}
-
-func TestBuildNegotiationProposalConflict(t *testing.T) {
-	tests := []struct {
-		name, guest, host string
-	}{
-		{"disjoint", `cpu >= 5`, `cpu <= 4`},
-		{"exclusive endpoint", `cpu > 4`, `cpu <= 4`},
-		{"string mismatch", `tier == "gold"`, `tier == "silver"`},
-		{"array mismatch", `zones == ["a"]`, `zones == ["b"]`},
-		{"overlapping path", `network == "private"`, `network.cpu >= 1`},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			rules, err := parseNegotiationRules(
-				[]policyv1alpha1.PolicyRule{{ID: "guest", Expression: tt.guest}},
-				[]policyv1alpha1.PolicyRule{{ID: "host", Expression: tt.host}},
-			)
-			if err != nil {
-				t.Fatal(err)
-			}
-			proposal, reason := buildNegotiationProposal(rules)
-			if reason == "" || proposal != nil {
-				t.Fatalf("proposal=%v reason=%q", proposal, reason)
-			}
-		})
-	}
-}
-
 func TestUpdateNegotiationProposalRejectsConcurrentStatusUpdate(t *testing.T) {
 	ctx := context.Background()
 	agreement := &policyv1alpha1.FederationAgreement{
@@ -185,51 +89,87 @@ func TestUpdateNegotiationProposalWithHostRulesOnly(t *testing.T) {
 	}
 }
 
-func TestValidateNegotiationExpressions(t *testing.T) {
+func TestUpdateNegotiationProposalWithoutHostStatus(t *testing.T) {
+	ctx := context.Background()
+	agreement := &policyv1alpha1.FederationAgreement{
+		ObjectMeta: metav1.ObjectMeta{Name: "pending", Namespace: "default"},
+	}
+	c := fake.NewClientBuilder().WithScheme(newFederationAgreementTestScheme(t)).
+		WithStatusSubresource(agreement).WithObjects(agreement).Build()
+	stored := &policyv1alpha1.FederationAgreement{}
+	if err := c.Get(ctx, types.NamespacedName{Name: agreement.Name, Namespace: agreement.Namespace}, stored); err != nil {
+		t.Fatal(err)
+	}
+	r := &FederationAgreementReconciler{Client: c}
+	if err := r.updateNegotiationProposal(ctx, stored, stored.DeepCopy()); err != nil {
+		t.Fatal(err)
+	}
+	version := stored.ResourceVersion
+	if stored.Status.Negotiation == nil || stored.Status.Negotiation.State != policyv1alpha1.NegotiationStatePending {
+		t.Fatalf("expected pending status: %#v", stored.Status.Negotiation)
+	}
+	if err := r.updateNegotiationProposal(ctx, stored, stored.DeepCopy()); err != nil {
+		t.Fatal(err)
+	}
+	if stored.ResourceVersion != version {
+		t.Fatal("repeated pending reconciliation must not write status")
+	}
+}
+
+func TestInitializeHostNegotiationPending(t *testing.T) {
 	tests := []struct {
-		name    string
-		guest   string
-		host    string
-		wantErr string
+		name        string
+		negotiation *policyv1alpha1.NegotiationStatus
+		wantState   policyv1alpha1.NegotiationState
+		wantRules   int
 	}{
-		{name: "valid", guest: `cpu > 0`, host: `sla == "gold"`},
-		{name: "valid reversed comparison", guest: `1 <= network.bandwidth`},
-		{name: "valid array equality", guest: `zones == ["a", "b"]`},
-		{name: "guest syntax", guest: `cpu >`, wantErr: `Guest rule "guest"`},
-		{name: "non boolean expression", guest: `1 + 2`, wantErr: `Guest rule "guest"`},
-		{name: "host syntax", guest: `cpu >= 0`, host: `cpu.`, wantErr: `Host rule "host"`},
-		{name: "field compared to field", guest: `cpu > memory`, wantErr: `Guest rule "guest"`},
-		{name: "conjunction", guest: `cpu >= 1 && cpu <= 2`, wantErr: `Guest rule "guest"`},
-		{name: "disjunction", guest: `cpu >= 1 || cpu <= 2`, wantErr: `Guest rule "guest"`},
-		{name: "host conjunction", guest: `cpu >= 0`, host: `cpu >= 1 && cpu <= 2`, wantErr: `Host rule "host"`},
-		{name: "unsupported operator", guest: `cpu != 1`, wantErr: `Guest rule "guest"`},
-		{name: "non numeric ordering", guest: `sla > "gold"`, wantErr: `Guest rule "guest"`},
+		{name: "absent", wantState: policyv1alpha1.NegotiationStatePending},
+		{name: "existing rules", negotiation: &policyv1alpha1.NegotiationStatus{
+			Rules: []policyv1alpha1.PolicyRule{{ID: "host", Expression: "cpu >= 1"}},
+		}, wantState: policyv1alpha1.NegotiationStatePending, wantRules: 1},
+		{name: "existing result", negotiation: &policyv1alpha1.NegotiationStatus{
+			State: policyv1alpha1.NegotiationStateConflict,
+		}, wantState: policyv1alpha1.NegotiationStateConflict},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			guestRules := []policyv1alpha1.PolicyRule{
-				{ID: "guest", Target: policyv1alpha1.PartnerDiscoveryRelationGuest, Expression: tt.guest},
+			agreement := &policyv1alpha1.FederationAgreement{
+				Status: policyv1alpha1.FederationAgreementStatus{Negotiation: tt.negotiation},
 			}
-			var hostRules []policyv1alpha1.PolicyRule
-			if tt.host != "" {
-				hostRules = []policyv1alpha1.PolicyRule{
-					{ID: "host", Target: policyv1alpha1.PartnerDiscoveryRelationHost, Expression: tt.host},
-				}
+			if _, err := (&FederationAgreementReconciler{}).InitializeHostFederationAgreement(agreement, nil); err != nil {
+				t.Fatal(err)
 			}
-			err := (&FederationAgreementReconciler{}).validateNegotiationExpressions(guestRules, hostRules)
-			if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
-				t.Fatalf("validation error %v, want substring %q", err, tt.wantErr)
+			if agreement.Status.Negotiation.State != tt.wantState || len(agreement.Status.Negotiation.Rules) != tt.wantRules {
+				t.Fatalf("unexpected negotiation status: %#v", agreement.Status.Negotiation)
 			}
 		})
 	}
 }
 
-func TestParseNegotiationRulesRejectsUnsupportedExpressions(t *testing.T) {
-	for _, expression := range []string{`cpu > memory`, `cpu >= 1 && cpu <= 2`, `cpu >= 1 || cpu <= 2`, `1 + 2`} {
-		t.Run(expression, func(t *testing.T) {
-			_, err := parseNegotiationRules([]policyv1alpha1.PolicyRule{{ID: "guest", Expression: expression}}, nil)
-			if err == nil {
-				t.Fatal("expected unsupported expression error")
+func TestUpdateNegotiationProposalRejectsInvalidRules(t *testing.T) {
+	tests := []struct {
+		name, guest, host string
+	}{
+		{"guest", `cpu.startsWith("1")`, `cpu >= 1`},
+		{"host", `cpu >= 1`, `cpu.startsWith("1")`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			agreement := &policyv1alpha1.FederationAgreement{
+				Spec: policyv1alpha1.FederationAgreementSpec{Negotiation: policyv1alpha1.NegotiationSpec{
+					Rules: []policyv1alpha1.PolicyRule{{ID: "guest", Expression: tt.guest}},
+				}},
+				Status: policyv1alpha1.FederationAgreementStatus{Negotiation: &policyv1alpha1.NegotiationStatus{
+					Rules:         []policyv1alpha1.PolicyRule{{ID: "host", Expression: tt.host}},
+					ProposedOffer: []string{"cpu >= 1"},
+				}},
+			}
+			err := (&FederationAgreementReconciler{}).updateNegotiationProposal(context.Background(), agreement, agreement.DeepCopy())
+			if err == nil || !strings.Contains(err.Error(), "negotiation unmergeable") {
+				t.Fatalf("expected invalid expression error, got %v", err)
+			}
+			if agreement.Status.Negotiation.State != policyv1alpha1.NegotiationStateError || agreement.Status.Negotiation.ProposedOffer != nil {
+				t.Fatalf("invalid expression must clear proposal: %#v", agreement.Status.Negotiation)
 			}
 		})
 	}
@@ -322,32 +262,11 @@ func TestValidateUniquePreAgreementContext(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(newFederationAgreementTestScheme(t)).WithObjects(first, duplicate, unique).Build()
 
 	r := &FederationAgreementReconciler{Client: c}
-	if err := r.validateUniquePreAgreementContext(context.Background(), first); err == nil {
+	if err := r.ValidateUniquePreAgreementContext(context.Background(), first); err == nil {
 		t.Fatal("expected duplicate context to be rejected")
 	}
-	if err := r.validateUniquePreAgreementContext(context.Background(), unique); err != nil {
+	if err := r.ValidateUniquePreAgreementContext(context.Background(), unique); err != nil {
 		t.Fatalf("unique context rejected: %v", err)
-	}
-}
-
-func TestValidateFederationAgreement(t *testing.T) {
-	first := newFederationAgreementTestAgreement("first", policyv1alpha1.FederationAgreementRelationHost, "shared")
-	duplicate := newFederationAgreementTestAgreement("duplicate", policyv1alpha1.FederationAgreementRelationGuest, "shared")
-	unique := newFederationAgreementTestAgreement("unique", policyv1alpha1.FederationAgreementRelationHost, "unique")
-	c := fake.NewClientBuilder().WithScheme(newFederationAgreementTestScheme(t)).WithObjects(first, duplicate, unique).Build()
-	r := &FederationAgreementReconciler{Client: c}
-
-	if err := r.ValidateFederationAgreement(context.Background(), unique); err != nil {
-		t.Fatalf("valid agreement rejected: %v", err)
-	}
-	if err := r.ValidateFederationAgreement(context.Background(), first); err == nil || !strings.Contains(err.Error(), "pre-agreement context") {
-		t.Fatalf("expected duplicate context error, got %v", err)
-	}
-	unique.Spec.Negotiation = policyv1alpha1.NegotiationSpec{
-		Rules: []policyv1alpha1.PolicyRule{{ID: "invalid", Expression: "cpu >"}},
-	}
-	if err := r.ValidateFederationAgreement(context.Background(), unique); err == nil || !strings.Contains(err.Error(), "negotiation expressions") {
-		t.Fatalf("expected negotiation expression error, got %v", err)
 	}
 }
 
